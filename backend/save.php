@@ -1,8 +1,22 @@
 <?php
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST, GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+
+function getAllowedOrigin() {
+    $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
+    if ($origin === '') return null;
+    $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $selfOrigin = $scheme . '://' . $host;
+    $whitelist = [$selfOrigin];
+    return in_array($origin, $whitelist, true) ? $origin : null;
+}
+$allowedOrigin = getAllowedOrigin();
+if ($allowedOrigin !== null) {
+    header('Access-Control-Allow-Origin: ' . $allowedOrigin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: POST, GET, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type');
+}
 
 $config = [
     'storage_path' => __DIR__ . '/storage/',
@@ -28,13 +42,11 @@ function logError($message) {
 }
 
 function getClientIP() {
-    $ip = $_SERVER['REMOTE_ADDR'];
-    if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
-    } elseif (isset($_SERVER['HTTP_CLIENT_IP'])) {
-        $ip = $_SERVER['HTTP_CLIENT_IP'];
+    $remote = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+    if (filter_var($remote, FILTER_VALIDATE_IP)) {
+        return $remote;
     }
-    return $ip;
+    return 'unknown';
 }
 
 function checkRateLimit($ip, $maxRequests, $windowSeconds) {

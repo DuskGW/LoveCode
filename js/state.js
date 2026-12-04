@@ -7,7 +7,6 @@ export class StateManager {
     this.state.shareId = '';
     this.state.isSharedPlay = false;
     this.state.isPlaying = false;
-    this.state.floatTimer = null;
     this.listeners = [];
   }
 
@@ -30,7 +29,6 @@ export class StateManager {
     this.state.shareId = '';
     this.state.isSharedPlay = false;
     this.state.isPlaying = false;
-    this.state.floatTimer = null;
     this.notifyListeners();
   }
 
