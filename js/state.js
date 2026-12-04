@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG } from './config.js';
+import { DEFAULT_CONFIG } from './config.js?v=20261205';
 
 export class StateManager {
   constructor() {
