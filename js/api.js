@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js';
+import { BACKEND_CONFIG } from './config.js?v=20261205';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -40,6 +40,7 @@ export async function saveConfigToBackend(state) {
           return img.replace(/^data:image\/jpeg;base64,/, '');
         }),
         selectedColor: state.selectedColor,
+        selectedFont: state.selectedFont || 'round',
         selectedAnimation: state.selectedAnimation || 'float',
         duration: state.duration,
         density: state.density || 'medium',
