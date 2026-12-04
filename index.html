@@ -2,14 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="format-detection" content="telephone=no,email=no,address=no">
   <meta name="description" content="LoveCode - 用代码传递温暖，生成专属动态祝福网页">
+  <meta name="theme-color" content="#FAF9F6">
   <title>世界第二,你第一咯!</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23C0482F'/><text x='16' y='23' text-anchor='middle' font-size='20' fill='white' font-family='serif'>L</text></svg>">
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261205">
   
   <script>
     tailwind.config = {
@@ -61,7 +63,7 @@
     </div>
   </div>
 
-  <audio id="background-music" loop preload="auto">
+  <audio id="background-music" loop preload="auto" playsinline webkit-playsinline x5-playsinline>
     <source src="audio/background.mp3" type="audio/mpeg">
   </audio>
 
@@ -159,7 +161,8 @@
         <button class="play-ctrl" id="play-pause" title="暂停/继续" aria-label="暂停或继续"><i class="fa fa-pause"></i></button>
         <button class="play-ctrl" id="play-fullscreen" title="全屏" aria-label="全屏"><i class="fa fa-expand"></i></button>
         <button class="play-ctrl" id="play-music" title="音乐" aria-label="音乐开关"><i class="fa fa-music"></i></button>
-        <button class="play-ctrl play-ctrl-exit" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i></button>
+        <button class="play-ctrl" id="play-share" title="分享" aria-label="分享"><i class="fa fa-share-alt"></i></button>
+        <button class="play-ctrl" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i></button>
       </div>
     </div>
   </div>
@@ -188,6 +191,20 @@
     </div>
   </div>
 
+  <div id="share-sheet" class="share-sheet hidden" role="dialog" aria-label="分享">
+    <div class="share-sheet-card">
+      <div class="share-sheet-handle"></div>
+      <div class="share-sheet-title"><i class="fa fa-share-alt"></i> 分享这份祝福</div>
+      <p class="share-sheet-desc">复制链接，发给重要的人</p>
+      <div class="share-sheet-row">
+        <input type="text" id="sheet-share-link" readonly aria-label="分享链接">
+        <button id="sheet-copy-btn" class="share-sheet-copy">复制</button>
+      </div>
+      <button id="sheet-native-share" class="share-sheet-native hidden"><i class="fa fa-share-square-o"></i> 系统分享</button>
+      <button id="sheet-close" class="share-sheet-close">关闭</button>
+    </div>
+  </div>
+
   <div id="loading-overlay" class="loading-overlay hidden">
     <div class="flex flex-col items-center gap-3">
       <div class="loader"></div>
@@ -195,6 +212,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=20261205"></script>
 </body>
 </html>

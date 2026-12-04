@@ -1,4 +1,4 @@
-import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES } from './config.js';
+import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES } from './config.js?v=20261205';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;
@@ -204,17 +204,55 @@ export function stopPreviewAnimation() {
   if (previewBox) previewBox.innerHTML = '';
 }
 
-export function createAutoPlayGuide(friendName) {
+export function createAutoPlayGuide(config = {}) {
+  const name = escapeHtml(config.friendName || '亲爱的');
+  const isFriend = config.isFriend !== false;
+  const texts = Array.isArray(config.floatTexts) ? config.floatTexts : [];
+  const images = Array.isArray(config.images) ? config.images : [];
+  const font = FONT_STYLES.find(f => f.value === config.selectedFont);
+  const anim = ANIMATIONS.find(a => a.value === config.selectedAnimation);
+  const density = DENSITY_OPTIONS.find(d => d.value === config.density);
+
+  const title = isFriend ? `给 ${name} 的一封信` : '写给自己的一封信';
+  const subtitle = isFriend
+    ? '有人把想说的话，写成了漫天星光'
+    : '把今天的心情，认真写下来';
+
+  const quotes = texts.slice(0, 2).map(t => `<p>“${escapeHtml(String(t))}”</p>`).join('');
+  const quoteBlock = quotes
+    ? `<div class="guide-quote">${quotes}</div>`
+    : '<div class="guide-quote"><p>“有些话，想慢慢说给你听。”</p></div>';
+
+  const thumbs = images.slice(0, 3).map(src =>
+    `<span class="guide-thumb"><img src="${escapeHtml(src)}" alt=""></span>`
+  ).join('');
+
+  const meta = [
+    font ? `<span class="guide-meta-tag"><i class="fa fa-font"></i>${escapeHtml(font.name)}</span>` : '',
+    anim ? `<span class="guide-meta-tag"><i class="fa fa-cloud"></i>${escapeHtml(anim.name)}</span>` : '',
+    density ? `<span class="guide-meta-tag"><i class="fa fa-ellipsis-h"></i>${escapeHtml(density.name)}</span>` : '',
+    `<span class="guide-meta-tag"><i class="fa fa-comment-o"></i>${texts.length} 句祝福</span>`
+  ].filter(Boolean).join('');
+
   const guide = document.createElement('div');
   guide.className = 'auto-play-guide';
   guide.innerHTML = `
     <div class="guide-card">
-      <div class="guide-icon"><i class="fa fa-heart"></i></div>
-      <h3 class="text-2xl mb-4">准备好了吗？</h3>
-      <p class="mb-2">即将开始播放为 <strong>${escapeHtml(friendName)}</strong> 准备的祝福</p>
+      <div class="guide-topbar">
+        <span class="guide-stamp"><i class="fa fa-heart"></i></span>
+        <span class="guide-brand">LOVECODE · 专属祝福</span>
+      </div>
+      <div class="guide-divider"></div>
+      <h3 class="guide-title">${title}</h3>
+      <p class="guide-subtitle">${subtitle}</p>
+      ${quoteBlock}
+      ${thumbs ? `<div class="guide-thumbs">${thumbs}</div>` : ''}
+      <div class="guide-meta">${meta}</div>
+      <p class="guide-sound"><i class="fa fa-volume-up"></i> 建议开启声音，效果更佳</p>
       <button class="auto-play-btn" id="start-shared-play">
         <i class="fa fa-play mr-2"></i>开始观看
       </button>
+      <div class="guide-footer">LoveCode · 把心意写成字，让字飘起来</div>
     </div>
   `;
 
@@ -224,7 +262,9 @@ export function createAutoPlayGuide(friendName) {
   }
 
   return new Promise(resolve => {
-    document.getElementById('start-shared-play').addEventListener('click', () => {
+    const btn = document.getElementById('start-shared-play');
+    if (!btn) { guide.remove(); resolve(); return; }
+    btn.addEventListener('click', () => {
       guide.remove();
       resolve();
     });

@@ -1,9 +1,9 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js';
-import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused, updatePreviewConfig, stopPreviewAnimation } from './animation.js';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=20261205';
+import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused, updatePreviewConfig, stopPreviewAnimation } from './animation.js?v=20261205';
 import { openTemplateModal } from './templates.js';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js?v=20261205';
 import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js';
 
 let isMusicPlaying = false;
@@ -117,6 +117,25 @@ function initEventListeners() {
   document.getElementById('play-pause').addEventListener('click', togglePlayPause);
   document.getElementById('play-fullscreen').addEventListener('click', toggleFullscreen);
   document.getElementById('play-music').addEventListener('click', toggleBackgroundMusic);
+  document.getElementById('play-share').addEventListener('click', () => {
+    showLoading(true);
+    generateShareLink().finally(() => {
+      showLoading(false);
+      openShareSheet();
+    });
+  });
+  document.getElementById('sheet-close').addEventListener('click', closeShareSheet);
+  document.getElementById('share-sheet').addEventListener('click', (e) => {
+    if (e.target.id === 'share-sheet') closeShareSheet();
+  });
+  document.getElementById('sheet-copy-btn').addEventListener('click', copyShareLink);
+  document.getElementById('sheet-native-share').addEventListener('click', () => {
+    const url = document.getElementById('sheet-share-link').value;
+    if (navigator.share) {
+      navigator.share({ title: 'LoveCode 祝福', text: '送你一份特别的祝福', url })
+        .catch(() => {});
+    }
+  });
   document.getElementById('play-exit').addEventListener('click', () => {
     stopPlay();
     document.getElementById('result-panel').classList.remove('hidden');
@@ -163,11 +182,14 @@ function initEventListeners() {
     hideActionMenu();
   });
 
-  document.body.addEventListener('touchstart', () => {
-    if (!isMusicPlaying && bgMusic.paused) {
-      bgMusic.play().catch(() => {});
-    }
-  }, { once: true });
+  document.body.addEventListener('touchstart', unlockAudio, { once: true });
+  document.addEventListener('WeixinJSBridgeReady', unlockAudio, { once: true });
+}
+
+function unlockAudio() {
+  if (!isMusicPlaying && bgMusic.paused) {
+    bgMusic.play().catch(() => {});
+  }
 }
 
 function openChatPanel() {
@@ -877,7 +899,7 @@ function startPlay() {
   }
 
   if (stateManager.get('isSharedPlay')) {
-    createAutoPlayGuide(stateManager.get('friendName')).then(() => {
+    createAutoPlayGuide(stateManager.getAll()).then(() => {
       startFloatAnimation(stateManager.getAll());
     });
   } else {
@@ -888,6 +910,7 @@ function startPlay() {
 function stopPlay() {
   stateManager.set('isPlaying', false);
   document.getElementById('play-area').classList.add('hidden');
+  document.getElementById('play-area').classList.remove('force-fullscreen');
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
   stopFloatAnimation();
@@ -915,12 +938,25 @@ function updatePlayPauseUI(paused) {
 }
 
 function toggleFullscreen() {
-  if (document.fullscreenElement) {
-    document.exitFullscreen().catch(() => {});
+  const doc = document;
+  const isFullscreen = doc.fullscreenElement || doc.webkitFullscreenElement;
+  const request = doc.documentElement.requestFullscreen || doc.documentElement.webkitRequestFullscreen;
+  const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
+
+  if (isFullscreen) {
+    if (exit) {
+      const p = exit.call(doc);
+      if (p && p.catch) p.catch(() => {});
+    }
+    return;
+  }
+  if (request) {
+    const p = request.call(doc.documentElement);
+    if (p && p.catch) p.catch(() => showToast('当前浏览器不支持全屏', 'warning'));
   } else {
-    document.documentElement.requestFullscreen?.().catch(() => {
-      showToast('当前浏览器不支持全屏', 'warning');
-    });
+    showToast('当前浏览器不支持全屏，已为你铺满屏幕', 'warning');
+    const playArea = doc.getElementById('play-area');
+    if (playArea) playArea.classList.add('force-fullscreen');
   }
 }
 
@@ -994,35 +1030,60 @@ function setupGlobalErrorHandler() {
 }
 
 function copyShareLink() {
-  const shareLinkEl = document.getElementById('share-link');
-  const copyBtn = document.getElementById('copy-link');
+  const shareLinkEl = document.getElementById('sheet-share-link').value
+    ? document.getElementById('sheet-share-link')
+    : document.getElementById('share-link');
+  const copyBtn = document.getElementById('sheet-share-link').value
+    ? document.getElementById('sheet-copy-btn')
+    : document.getElementById('copy-link');
+  const text = shareLinkEl.value;
 
-  try {
-    navigator.clipboard.writeText(shareLinkEl.value).then(() => {
-      copyBtn.textContent = '已复制';
-      copyBtn.classList.add('copy-btn-success');
+  const done = () => {
+    copyBtn.textContent = '已复制';
+    copyBtn.classList.add('copy-btn-success');
+    setTimeout(() => {
+      copyBtn.textContent = '复制';
+      copyBtn.classList.remove('copy-btn-success');
+    }, 2000);
+    showToast('链接已复制到剪贴板', 'success');
+  };
 
-      setTimeout(() => {
-        copyBtn.textContent = '复制';
-        copyBtn.classList.remove('copy-btn-success');
-      }, 2000);
-
-      showToast('链接已复制到剪贴板', 'success');
-    }).catch(() => {
+  const fallback = () => {
+    try {
+      shareLinkEl.removeAttribute('readonly');
       shareLinkEl.select();
-      document.execCommand('copy');
+      shareLinkEl.setSelectionRange(0, shareLinkEl.value.length);
+      const ok = document.execCommand('copy');
+      shareLinkEl.setAttribute('readonly', 'readonly');
+      if (ok) done();
+      else showToast('复制失败，请长按链接手动复制', 'warning');
+    } catch (e) {
+      showToast('复制失败，请长按链接手动复制', 'warning');
+    }
+  };
 
-      copyBtn.textContent = '已复制';
-      copyBtn.classList.add('copy-btn-success');
-
-      setTimeout(() => {
-        copyBtn.textContent = '复制';
-        copyBtn.classList.remove('copy-btn-success');
-      }, 2000);
-    });
-  } catch (error) {
-    showToast('复制失败，请手动复制', 'error');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(fallback);
+  } else {
+    fallback();
   }
+}
+
+function openShareSheet() {
+  const link = document.getElementById('share-link').value;
+  document.getElementById('sheet-share-link').value = link;
+  document.getElementById('share-sheet').classList.remove('hidden');
+
+  const nativeBtn = document.getElementById('sheet-native-share');
+  if (navigator.share && !/MicroMessenger|QQ\//i.test(navigator.userAgent)) {
+    nativeBtn.classList.remove('hidden');
+  } else {
+    nativeBtn.classList.add('hidden');
+  }
+}
+
+function closeShareSheet() {
+  document.getElementById('share-sheet').classList.add('hidden');
 }
 
 async function generateShareLink() {
