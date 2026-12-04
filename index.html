@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="LoveCode - 用代码传递温暖，生成专属动态祝福网页">
   <title>世界第二,你第一咯!</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💝</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23C0482F'/><text x='16' y='23' text-anchor='middle' font-size='20' fill='white' font-family='serif'>L</text></svg>">
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
@@ -16,8 +16,8 @@
       theme: {
         extend: {
           colors: {
-            primary: '#8B5CF6',
-            secondary: '#EC4899',
+            primary: '#C0482F',
+            secondary: '#8C857A',
             pastel: {
               pink: '#FFD1DC',
               blue: '#C9E7F8',
@@ -35,12 +35,7 @@
 </head>
 
 <body class="min-h-screen overflow-x-hidden">
-  <div id="ambient-bg" class="ambient-bg">
-    <span class="ambient-orb orb-1"></span>
-    <span class="ambient-orb orb-2"></span>
-    <span class="ambient-orb orb-3"></span>
-    <span class="ambient-orb orb-4"></span>
-  </div>
+  <div id="ambient-bg" class="ambient-bg"></div>
 
   <div id="image-carousel" class="fixed inset-0 z-10 opacity-30 pointer-events-none">
     <div class="carousel-container relative w-full h-full"></div>
@@ -78,13 +73,13 @@
           <span class="title-line">把想说的话</span>
           <span class="title-line title-accent">变成漫天星光</span>
         </h1>
-        <p class="home-subtitle">上传照片 · 挑选颜色 · 写下心意<br>生成一份独一无二的动态祝福</p>
+        <p class="home-subtitle">挑几张照片，写几句心里话<br>做一份会飘字的祝福页面</p>
         <div class="home-actions">
           <button id="btn-self" class="home-btn home-btn-self">
             <span class="home-btn-icon"><i class="fa fa-user"></i></span>
             <span class="home-btn-text">
               <strong>给自己</strong>
-              <small>送给努力生活的自己</small>
+              <small>写给自己</small>
             </span>
             <i class="fa fa-chevron-right home-btn-arrow"></i>
           </button>
@@ -92,12 +87,12 @@
             <span class="home-btn-icon"><i class="fa fa-heart"></i></span>
             <span class="home-btn-text">
               <strong>给朋友</strong>
-              <small>把温暖传递给重要的人</small>
+              <small>写给重要的人</small>
             </span>
             <i class="fa fa-chevron-right home-btn-arrow"></i>
           </button>
         </div>
-        <div class="home-footer"><i class="fa fa-code"></i> 用代码传递温暖 · Made with love</div>
+        <div class="home-footer">LoveCode · 把心意写成字，让字飘起来</div>
       </div>
     </div>
   </div>
