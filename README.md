@@ -57,17 +57,6 @@ LICENSE
 README.md
 ```
 
-**不要上传到服务器：**
-
-| 文件 | 原因 |
-|---|---|
-| `作品介绍.docx` | 比赛/课程材料，含个人信息，无需对外公开 |
-| `backend/storage/*.json` | 运行时生成的分享数据 |
-| `backend/storage/rate_limit_*.txt` | 运行时生成的限流记录 |
-| `backend/logs/` | 运行时生成的错误日志 |
-
-> 使用 git 部署时，`.gitignore` 已自动排除上述运行时文件。
-
 ### 2. 设置目录权限
 
 后端会在 `backend/storage/` 写入分享 JSON，在 `backend/logs/` 写错误日志，
@@ -163,26 +152,14 @@ A: 检查 `php.ini` 的 `post_max_size` 和 `upload_max_filesize`，建议设为
 **Q: 背景音乐无法播放？**
 A: 浏览器要求用户交互后才能播放音频，点击页面右下角音乐按钮即可。
 
-## 上传 GitHub
-
-仓库已经初始化好，直接推送即可：
+## 本地开发
 
 ```bash
+git clone https://github.com/DuskGW/LoveCode.git
 cd LoveCode
-git remote add origin https://github.com/DuskGW/LoveCode.git
-git branch -M main
-git push -u origin main
 ```
 
-后续更新：
-
-```bash
-git add .
-git commit -m "描述你的改动"
-git push
-```
-
-`.gitignore` 会自动排除运行时数据、日志、临时文件和 IDE 配置。
+`.gitignore` 已排除运行时数据、日志、临时文件和 IDE 配置，日常开发直接 `git add . && git commit && git push` 即可。
 
 ## 项目结构
 
@@ -193,7 +170,6 @@ LoveCode/
 ├── .gitattributes          # 换行符统一规则
 ├── LICENSE                 # MIT 协议
 ├── README.md               # 本文档
-├── 作品介绍.docx           # 比赛/课程材料（不要上传服务器）
 ├── css/
 │   ├── style.css           # 自定义样式
 │   └── font-awesome.min.css
