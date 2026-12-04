@@ -4,7 +4,7 @@ import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from '
 import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide } from './animation.js';
 import { openTemplateModal } from './templates.js';
 import { COLORS, ANIMATIONS, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce } from './utils.js';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js';
 
 let isMusicPlaying = false;
 const bgMusic = document.getElementById('background-music');
@@ -54,16 +54,19 @@ function tryCleanupOldStorage() {
     const keysToCleanup = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && key.startsWith('blessing_')) {
+      if (key && key.startsWith('blessing_') && key !== LOCAL_STORAGE_KEY) {
         keysToCleanup.push(key);
       }
     }
-    
-    keysToCleanup.forEach(key => {
-      if (key !== LOCAL_STORAGE_KEY) {
-        localStorage.removeItem(key);
+    keysToCleanup.forEach(key => localStorage.removeItem(key));
+
+    const backupRaw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (backupRaw) {
+      const backup = safeJsonParse(backupRaw);
+      if (!backup || !backup._backupTime || Date.now() - backup._backupTime > BACKUP_EXPIRE_TIME) {
+        localStorage.removeItem(LOCAL_STORAGE_KEY);
       }
-    });
+    }
   } catch (e) {
     console.warn('清理旧数据失败:', e);
   }
@@ -174,7 +177,7 @@ function showBotMessage(message, nextStage = null) {
     botMessage.innerHTML = `
       <img src="images/robot.gif" alt="LoveCode小助手" class="message-avatar bot">
       <div class="message-content">
-        <p>${message}</p>
+        <p>${escapeHtml(message)}</p>
       </div>
     `;
     messagesContainer.appendChild(botMessage);
@@ -197,7 +200,7 @@ function showUserMessage(message) {
       <i class="fa fa-user"></i>
     </div>
     <div class="message-content">
-      <p>${message}</p>
+      <p>${escapeHtml(message)}</p>
     </div>
   `;
   messagesContainer.appendChild(userMessage);
@@ -617,7 +620,7 @@ function showTextsInput() {
   
   choicesContainer.innerHTML = `
     <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">输入飘字内容（每行一条）</p>
+      <p class="text-sm text-gray-500 mb-2">输入飘字内容（每行一条，已放 10 条常用语，可点下方按钮换整套模板）</p>
       <textarea 
         id="chat-texts" 
         class="chat-textarea"
@@ -626,172 +629,12 @@ function showTextsInput() {
 早点休息喔
 别熬夜啦
 要注意身体
-天冷了多穿点衣服
-出门记得带伞
-累了就休息一下吧
 不开心可以找我呀
 你已经很棒了
-别太勉强自己
-慢慢来没关系的
 我一直都在你身边
-有我陪着你
-你不是一个人
 我想你了
-要保重身体
-别想太多
-开心最重要
-做自己就好
-你值得被爱
-我相信你可以的
-加油但别太拼了
-心情不好就说出来吧
-允许自己脆弱也没关系
 今天也要好好爱自己
-再难的事我们一起扛
-委屈了就哭出来没关系
-你永远是我的偏爱
-别把所有事都自己扛
-偶尔偷懒也很正常
-你笑起来真的很好看
-无论怎样我都支持你
-记得吃早餐哦
-出门注意安全
-累了就靠在我肩上歇会儿
-不开心就吃点好吃的
-你在我心里永远是最棒的
-别因为别人的错惩罚自己
-偶尔emo也没关系我陪你
-要相信一切都会好起来的
-好好睡觉明天又是新的一天
-记得多喝水别等渴了才喝
-你不需要完美真实的你就很好
-别总想着远方身边的风景也很美
-我喜欢的是真实的你不是完美的你
-遇到难题了我们一起想办法
-别硬撑我随时可以当你的后盾
-今天的你已经很了不起了
-别担心一切有我
-想做什么就去做我支持你
-你可以偶尔依赖我一下的
-别觉得孤单我一直都在
-好好吃饭好好睡觉好好爱自己
-你值得被世界温柔以待
-别给自己太大压力放轻松
-就算暂时迷茫也没关系
-我会一直在你能看到的地方
-累了就停一停我等你
-你真的很优秀别怀疑自己
-不管怎样我都喜欢你
-今天的你也有在认真生活呀
-要记得你很重要
-别把情绪都藏起来我愿意听
-你可以偶尔软弱我会接住你
-好好生活慢慢相遇我等你
-别着急我们还有很多时间
-你值得被认真对待
-照顾好自己我会一直在这里
-别太累我会心疼的
-记得吃水果补充维生素
-你笑起来的时候眼睛里有光
-别因为别人的错误影响自己的心情
-你已经很棒了真的
-有我在别怕
-慢慢来我陪你
-你不需要和别人比做自己就好
-好好睡觉梦里有我
-别总熬夜身体最重要
-多出去走走晒晒太阳
-你在我心里永远是第一位
-别硬扛我可以帮你
-不管发生什么我都在
-你已经很勇敢了
-别对自己太严格偶尔放松一下
-我喜欢你所以你怎样都好
-好好吃饭我才能放心
-早点休息明天见
-多喝热水别感冒了
-别熬夜我会担心的
-要注意身体我还想陪你很久
-天冷了多穿点别冻着
-出门带伞别淋雨
-累了就歇会儿我等你
-不开心就找我我随时在
-你真的很棒别怀疑
-别勉强自己不行就退一步
-慢慢来我们有的是时间
-我一直在从未离开
-有我陪着你别怕
-你不是一个人在战斗
-我想你了很想很想
-要保重身体我还没陪够你
-别想太多开心就好
-开心最重要其他都是其次
-做自己就好我喜欢真实的你
-你值得被爱很值得
-我相信你可以的你要相信自己
-加油但别太拼了身体要紧
-心情不好就说出来我听着
-允许自己脆弱这没什么不好
-今天阳光很好记得多笑笑
-你的努力我都看在眼里
-别给自己设限你比想象中强大
-偶尔放慢脚步也是一种智慧
-你身上有很多闪光点
-我喜欢和你在一起的时光
-和你聊天总是很开心
-你的存在本身就是一种美好
-别害怕犯错那是成长的一部分
-你对待生活的态度很动人
-和你分享的每一刻都很珍贵
-你让我觉得世界很美好
-你的笑容能治愈一切
-我很珍惜我们的友谊
-你是个很温暖的人
-你的善良值得被温柔以待
-和你在一起很安心
-你总是那么体贴
-你的坚持让我很佩服
-你对待朋友很真诚
-你身上有种特别的魅力
-你的想法总是很有趣
-和你相处很舒服
-你是个值得深交的朋友
-你的乐观总能感染我
-遇到你真好
-谢谢你出现在我的生命里
-有你这样的朋友很幸运
-你让我成为更好的自己
-认识你是我的荣幸
-你是我想珍惜的人
-你在我心里很重要
-你值得拥有最好的一切
-你的努力一定会有回报
-你比你想象的更优秀
-你的未来一定会很精彩
-我对你有信心
-你总能给我带来惊喜
-你的潜力无限
-你是独一无二的
-你的存在对我很重要
-你值得被全世界温柔对待
-我很欣赏你
-你是个很特别的人
-你的优点很多
-你总是那么可靠
-你做事很认真
-你很有才华
-你很有想法
-你很有幽默感
-你很懂得照顾别人
-你很有同理心
-你很善良
-你很真诚
-你很勇敢
-你很坚强
-你很乐观
-你很聪明
-你很可爱
-你很棒</textarea>
+你值得被爱</textarea>
       <div class="flex justify-center mt-3">
         <button class="chat-choice template-btn" onclick="openTemplate()">📖 选择其他模板</button>
       </div>
@@ -865,27 +708,40 @@ function hideActionMenu() {
   document.getElementById('action-sub-container').classList.remove('show');
 }
 
+function updateMusicUI(playing) {
+  const icon = document.querySelector('#music-toggle i');
+  const btn = document.querySelector('#music-toggle');
+  if (playing) {
+    if (icon) icon.className = 'fa fa-pause text-primary text-xl';
+    if (btn) btn.classList.add('music-pulse');
+  } else {
+    if (icon) icon.className = 'fa fa-music text-primary text-xl';
+    if (btn) btn.classList.remove('music-pulse');
+  }
+  isMusicPlaying = playing;
+}
+
+function tryPlayMusic() {
+  bgMusic.play().then(() => {
+    updateMusicUI(true);
+    showToast('背景音乐已播放', 'success');
+  }).catch(() => {
+    updateMusicUI(false);
+    showToast('点击屏幕后才能播放音乐', 'warning');
+    document.body.addEventListener('click', () => {
+      bgMusic.play().then(() => updateMusicUI(true)).catch(() => {});
+    }, { once: true });
+  });
+}
+
 function toggleBackgroundMusic() {
   if (isMusicPlaying) {
     bgMusic.pause();
-    document.querySelector('#music-toggle i').className = 'fa fa-music text-primary text-xl';
-    document.querySelector('#music-toggle').classList.remove('music-pulse');
+    updateMusicUI(false);
     showToast('背景音乐已暂停', 'info');
   } else {
-    bgMusic.play().then(() => {
-      document.querySelector('#music-toggle i').className = 'fa fa-pause text-primary text-xl';
-      document.querySelector('#music-toggle').classList.add('music-pulse');
-      showToast('背景音乐已播放', 'success');
-    }).catch(err => {
-      showToast('点击屏幕后才能播放音乐', 'warning');
-      document.body.addEventListener('click', () => {
-        bgMusic.play();
-        document.querySelector('#music-toggle i').className = 'fa fa-pause text-primary text-xl';
-        document.querySelector('#music-toggle').classList.add('music-pulse');
-      }, { once: true });
-    });
+    tryPlayMusic();
   }
-  isMusicPlaying = !isMusicPlaying;
 }
 
 function startPlay() {
@@ -944,13 +800,17 @@ function saveLocalBackup() {
   try {
     const state = stateManager.getAll();
     if (!state || typeof state !== 'object') return;
-    
+    if (!state.floatTexts || state.floatTexts.length === 0) return;
+
     state._backupTime = Date.now();
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     console.warn('本地保存失败:', e);
   }
 }
+
+const debouncedBackup = debounce(saveLocalBackup, 400);
+stateManager.addListener(() => debouncedBackup());
 
 function clearLocalBackup() {
   try {

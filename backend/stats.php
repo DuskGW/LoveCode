@@ -1,8 +1,22 @@
 <?php
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+
+function getAllowedOrigin() {
+    $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
+    if ($origin === '') return null;
+    $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $selfOrigin = $scheme . '://' . $host;
+    $whitelist = [$selfOrigin];
+    return in_array($origin, $whitelist, true) ? $origin : null;
+}
+$allowedOrigin = getAllowedOrigin();
+if ($allowedOrigin !== null) {
+    header('Access-Control-Allow-Origin: ' . $allowedOrigin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type');
+}
 
 $storage_path = __DIR__ . '/storage/';
 
@@ -50,10 +64,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $content = file_get_contents($filePath);
+    $fp = fopen($filePath, 'c+');
+    if ($fp === false) {
+        http_response_code(500);
+        echo json_encode([
+            'success' => false,
+            'message' => '无法打开配置文件'
+        ]);
+        exit;
+    }
+
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        http_response_code(503);
+        echo json_encode([
+            'success' => false,
+            'message' => '服务繁忙，请稍后重试'
+        ]);
+        exit;
+    }
+
+    $content = stream_get_contents($fp);
     $configData = json_decode($content, true);
 
     if (!$configData) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
         http_response_code(500);
         echo json_encode([
             'success' => false,
@@ -71,7 +107,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $jsonData = json_encode($configData, JSON_UNESCAPED_UNICODE);
-    file_put_contents($filePath, $jsonData);
+    rewind($fp);
+    ftruncate($fp, 0);
+    fwrite($fp, $jsonData);
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
 
     echo json_encode([
         'success' => true,

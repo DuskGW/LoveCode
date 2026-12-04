@@ -1,0 +1,16 @@
+# 文本统一 LF 换行，避免 Windows / Linux 部署差异
+* text=auto eol=lf
+
+# 二进制文件禁止换行转换
+*.mp3 binary
+*.gif binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.eot binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.svg binary
+*.docx binary

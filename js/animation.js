@@ -1,4 +1,7 @@
 import { COLORS, ANIMATIONS, DENSITY_OPTIONS } from './config.js';
+import { escapeHtml } from './utils.js';
+
+let floatTimer = null;
 
 export function createImageCarousel(images, duration) {
   const carouselContainer = document.querySelector('.carousel-container');
@@ -29,11 +32,9 @@ export function createImageCarousel(images, duration) {
 }
 
 export function startFloatAnimation(state) {
-  if (window.floatInterval) clearInterval(window.floatInterval);
-
-  if (state.floatTimer) {
-    clearInterval(state.floatTimer);
-    state.floatTimer = null;
+  if (floatTimer) {
+    clearInterval(floatTimer);
+    floatTimer = null;
   }
 
   const floatContainer = document.getElementById('float-container');
@@ -55,7 +56,7 @@ export function startFloatAnimation(state) {
     createFloatText(randomText, state);
   }
 
-  state.floatTimer = setInterval(() => {
+  floatTimer = setInterval(() => {
     for (let i = 0; i < batchSize; i++) {
       setTimeout(() => {
         const randomText = displayTexts[Math.floor(Math.random() * displayTexts.length)];
@@ -64,7 +65,7 @@ export function startFloatAnimation(state) {
     }
   }, batchInterval);
 
-  return state.floatTimer;
+  return floatTimer;
 }
 
 export function createFloatText(text, state) {
@@ -94,7 +95,9 @@ export function createFloatText(text, state) {
   const xOffset = (Math.random() - 0.5) * 100;
   floatEl.style.setProperty('--x-offset', xOffset);
 
-  const duration = Math.random() * 2 + 10;
+  const speedLevel = parseInt(state.duration, 10) || 4;
+  const baseDuration = speedLevel * 1.5 + 2;
+  const duration = baseDuration + Math.random() * 2;
   floatEl.style.animationDuration = `${duration}s`;
 
   container.appendChild(floatEl);
@@ -109,8 +112,14 @@ export function createFloatText(text, state) {
 }
 
 export function stopFloatAnimation() {
-  if (window.floatInterval) clearInterval(window.floatInterval);
-  if (window.carouselInterval) clearInterval(window.carouselInterval);
+  if (floatTimer) {
+    clearInterval(floatTimer);
+    floatTimer = null;
+  }
+  if (window.carouselInterval) {
+    clearInterval(window.carouselInterval);
+    window.carouselInterval = null;
+  }
 }
 
 export function createAutoPlayGuide(friendName) {
@@ -118,7 +127,7 @@ export function createAutoPlayGuide(friendName) {
   guide.className = 'auto-play-guide';
   guide.innerHTML = `
     <h3 class="text-2xl mb-4">准备好了吗？</h3>
-    <p class="mb-2">即将开始播放为 ${friendName} 准备的祝福</p>
+    <p class="mb-2">即将开始播放为 ${escapeHtml(friendName)} 准备的祝福</p>
     <button class="auto-play-btn" id="start-shared-play">开始观看</button>
   `;
 

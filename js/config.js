@@ -29,7 +29,9 @@ export const COLORS = [
 
 export const ANIMATIONS = [
   { name: '飘升', value: 'float', class: 'float-animation' },
-  { name: '飘落', value: 'fall', class: 'float-fall' }
+  { name: '飘落', value: 'fall', class: 'float-fall' },
+  { name: '波浪', value: 'wave', class: 'float-wave' },
+  { name: '螺旋', value: 'spiral', class: 'float-spiral' }
 ];
 
 export const DENSITY_OPTIONS = [
