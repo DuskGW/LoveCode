@@ -10,6 +10,7 @@ export const DEFAULT_CONFIG = {
   friendName: '亲爱的',
   images: [],
   selectedColor: 'random',
+  selectedFont: 'elegant',
   selectedAnimation: 'float',
   duration: 4,
   floatTexts: [],
@@ -29,9 +30,14 @@ export const COLORS = [
 
 export const ANIMATIONS = [
   { name: '飘升', value: 'float', class: 'float-animation' },
-  { name: '飘落', value: 'fall', class: 'float-fall' },
-  { name: '波浪', value: 'wave', class: 'float-wave' },
-  { name: '螺旋', value: 'spiral', class: 'float-spiral' }
+  { name: '飘落', value: 'fall', class: 'float-fall' }
+];
+
+export const FONT_STYLES = [
+  { name: '清新圆体', value: 'round', className: 'font-round', preview: '圆润可爱 · 默认推荐' },
+  { name: '优雅宋体', value: 'serif', className: 'font-serif', preview: '文艺气质 · 经典衬线' },
+  { name: '现代黑体', value: 'sans', className: 'font-sans', preview: '简洁利落 · 清晰易读' },
+  { name: '手写楷体', value: 'kai', className: 'font-kai', preview: '温情手书 · 真挚细腻' }
 ];
 
 export const DENSITY_OPTIONS = [

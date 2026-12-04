@@ -1,19 +1,34 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
 import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js';
-import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide } from './animation.js';
+import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused, updatePreviewConfig, stopPreviewAnimation } from './animation.js';
 import { openTemplateModal } from './templates.js';
-import { COLORS, ANIMATIONS, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js';
 import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js';
 
 let isMusicPlaying = false;
 const bgMusic = document.getElementById('background-music');
+bgMusic.volume = 0.35;
+
+const STAGE_INFO = {
+  start:     { step: 1, label: '开始' },
+  name:      { step: 1, label: '称呼' },
+  image:     { step: 2, label: '背景' },
+  color:     { step: 3, label: '颜色' },
+  font:      { step: 4, label: '字体' },
+  animation: { step: 5, label: '动效' },
+  density:   { step: 6, label: '密度' },
+  speed:     { step: 6, label: '速度' },
+  texts:     { step: 6, label: '祝福语' },
+  complete:  { step: 6, label: '完成' }
+};
 
 const CHAT_STAGES = {
   START: 'start',
   NAME: 'name',
   IMAGE: 'image',
   COLOR: 'color',
+  FONT: 'font',
   ANIMATION: 'animation',
   DENSITY: 'density',
   SPEED: 'speed',
@@ -98,6 +113,14 @@ function initEventListeners() {
 
   document.getElementById('start-play').addEventListener('click', startPlay);
   document.getElementById('restart-btn').addEventListener('click', restart);
+
+  document.getElementById('play-pause').addEventListener('click', togglePlayPause);
+  document.getElementById('play-fullscreen').addEventListener('click', toggleFullscreen);
+  document.getElementById('play-music').addEventListener('click', toggleBackgroundMusic);
+  document.getElementById('play-exit').addEventListener('click', () => {
+    stopPlay();
+    document.getElementById('result-panel').classList.remove('hidden');
+  });
   document.getElementById('generate-share').addEventListener('click', () => {
     showLoading(true);
     generateShareLink().finally(() => {
@@ -151,6 +174,12 @@ function openChatPanel() {
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('chat-panel').classList.remove('hidden');
   document.getElementById('chat-input').value = '';
+  updateStageIndicator(currentChatStage);
+  updatePreviewConfig({
+    selectedColor: stateManager.get('selectedColor'),
+    selectedAnimation: stateManager.get('selectedAnimation'),
+    selectedFont: stateManager.get('selectedFont')
+  });
   document.getElementById('chat-messages').innerHTML = `
     <div class="chat-message bot">
       <img src="images/robot.gif" alt="LoveCode小助手" class="message-avatar bot">
@@ -165,6 +194,7 @@ function openChatPanel() {
 function closeChatPanel() {
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
+  stopPreviewAnimation();
   currentChatStage = CHAT_STAGES.START;
 }
 
@@ -212,7 +242,16 @@ function scrollChatToBottom() {
   messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
 
+function updateStageIndicator(stage) {
+  const info = STAGE_INFO[stage] || STAGE_INFO.start;
+  const badge = document.getElementById('step-badge');
+  const fill = document.getElementById('progress-fill');
+  if (badge) badge.textContent = `${info.step} / 6`;
+  if (fill) fill.style.width = `${(info.step / 6) * 100}%`;
+}
+
 function showStageOptions(stage) {
+  updateStageIndicator(stage);
   const choicesContainer = document.getElementById('chat-choices');
   choicesContainer.innerHTML = '';
   document.getElementById('chat-input').style.display = 'none';
@@ -232,6 +271,10 @@ function showStageOptions(stage) {
 
     case CHAT_STAGES.COLOR:
       showColorOptions();
+      break;
+
+    case CHAT_STAGES.FONT:
+      showFontOptions();
       break;
 
     case CHAT_STAGES.ANIMATION:
@@ -490,7 +533,40 @@ window.selectColor = function(color) {
   }
   
   showUserMessage(COLORS.find(c => c.value === color)?.name || '随机');
-  showBotMessage('颜色选好啦！接下来选择飘字的动画效果~', CHAT_STAGES.ANIMATION);
+  updatePreviewConfig({ selectedColor: color });
+  showBotMessage('颜色选好啦！接下来选择飘字的字体风格~', CHAT_STAGES.FONT);
+};
+
+function showFontOptions() {
+  const choicesContainer = document.getElementById('chat-choices');
+
+  choicesContainer.innerHTML = `
+    <div class="w-full">
+      <p class="text-sm text-gray-500 mb-3">✒️ 选一种喜欢的字体风格（上方预览可实时查看）</p>
+      <div class="font-options">
+        ${FONT_STYLES.map(font => `
+          <div
+            class="font-option ${font.value === 'round' ? 'selected' : ''}"
+            data-font="${font.value}"
+            onclick="selectFont('${font.value}')"
+          >
+            <span class="font-option-name ${font.className}">${font.name}</span>
+            <span class="font-option-desc">${font.preview}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+window.selectFont = function(font) {
+  stateManager.set('selectedFont', font);
+  document.querySelectorAll('.font-option').forEach(el => el.classList.remove('selected'));
+  document.querySelector(`[data-font="${font}"]`)?.classList.add('selected');
+
+  showUserMessage(FONT_STYLES.find(f => f.value === font)?.name || '清新圆体');
+  updatePreviewConfig({ selectedFont: font });
+  showBotMessage('字体真好看！接下来选择飘字的动画效果~', CHAT_STAGES.ANIMATION);
 };
 
 function showAnimationOptions() {
@@ -525,9 +601,10 @@ function getAnimationIcon(type) {
 window.selectAnimation = function(animation) {
   stateManager.set('selectedAnimation', animation);
   document.querySelectorAll('.chat-animation-option').forEach(el => el.classList.remove('selected'));
-  document.querySelector(`[data-animation="${animation}"]`).classList.add('selected');
-  
+  document.querySelector(`[data-animation="${animation}"]`)?.classList.add('selected');
+
   showUserMessage(ANIMATIONS.find(a => a.value === animation)?.name || '飘升');
+  updatePreviewConfig({ selectedAnimation: animation });
   showBotMessage('动画效果很棒！接下来选择飘字的密度~', CHAT_STAGES.DENSITY);
 };
 
@@ -676,7 +753,40 @@ window.confirmTexts = function() {
 window.goToResult = function() {
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.remove('hidden');
+  stopPreviewAnimation();
+  renderResultSummary();
 };
+
+function renderResultSummary() {
+  const box = document.getElementById('result-summary');
+  if (!box) return;
+  const color = COLORS.find(c => c.value === stateManager.get('selectedColor'));
+  const font = FONT_STYLES.find(f => f.value === stateManager.get('selectedFont'));
+  const anim = ANIMATIONS.find(a => a.value === stateManager.get('selectedAnimation'));
+  const density = DENSITY_OPTIONS.find(d => d.value === stateManager.get('density'));
+  const count = (stateManager.get('floatTexts') || []).length;
+
+  const items = [
+    { icon: 'fa-heart', label: '祝福对象', value: stateManager.get('friendName') || '亲爱的' },
+    { icon: 'fa-picture-o', label: '背景照片', value: `${stateManager.get('images').length} 张` },
+    { icon: 'fa-paint-brush', label: '主题色', value: color?.name || '随机' },
+    { icon: 'fa-font', label: '字体', value: font?.name || '清新圆体' },
+    { icon: 'fa-sparkles', label: '动画', value: anim?.name || '飘升' },
+    { icon: 'fa-comments', label: '祝福语', value: `${count} 条` }
+  ];
+
+  box.innerHTML = `
+    <div class="summary-grid">
+      ${items.map(item => `
+        <div class="summary-item">
+          <i class="fa ${item.icon}"></i>
+          <span class="summary-label">${item.label}</span>
+          <strong class="summary-value">${escapeHtml(item.value)}</strong>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
 
 function handleChatSend() {
   const input = document.getElementById('chat-input');
@@ -750,9 +860,16 @@ function startPlay() {
   playArea.classList.remove('hidden');
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.add('hidden');
-  document.getElementById('action-container').classList.remove('hidden');
+  document.getElementById('action-container').classList.add('hidden');
+  stopPreviewAnimation();
 
-  playArea.innerHTML = '<div id="float-container" class="fixed inset-0 z-30 pointer-events-none"></div>';
+  const title = document.getElementById('play-title');
+  if (title) {
+    const name = stateManager.get('friendName') || '亲爱的';
+    title.textContent = stateManager.get('isFriend') ? `送给 ${name} 的祝福` : '送给自己的一份温柔';
+  }
+  updatePlayPauseUI(false);
+
   createImageCarousel(stateManager.get('images'), stateManager.get('duration'));
 
   if (!isMusicPlaying) {
@@ -774,12 +891,45 @@ function stopPlay() {
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
   stopFloatAnimation();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+function togglePlayPause() {
+  if (!stateManager.get('isPlaying')) return;
+  if (isFloatPaused()) {
+    resumeFloatAnimation();
+    updatePlayPauseUI(false);
+    showToast('已继续播放', 'info');
+  } else {
+    pauseFloatAnimation();
+    updatePlayPauseUI(true);
+    showToast('已暂停播放', 'info');
+  }
+}
+
+function updatePlayPauseUI(paused) {
+  const btn = document.getElementById('play-pause');
+  if (!btn) return;
+  btn.innerHTML = paused ? '<i class="fa fa-play"></i>' : '<i class="fa fa-pause"></i>';
+  btn.title = paused ? '继续' : '暂停';
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else {
+    document.documentElement.requestFullscreen?.().catch(() => {
+      showToast('当前浏览器不支持全屏', 'warning');
+    });
+  }
 }
 
 function restart() {
   stateManager.reset();
   clearLocalBackup();
-  
+  stopPreviewAnimation();
+  stopFloatAnimation();
+
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('result-panel').classList.add('hidden');

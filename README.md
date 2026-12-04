@@ -5,10 +5,14 @@
 ## 功能特点
 
 - **图片轮播背景** - 支持上传 1-5 张图片作为背景轮播
-- **多彩颜色主题** - 提供多种预设颜色可选
-- **多种动画效果** - 飘升、飘落、波浪、螺旋四种动画
+- **实时预览** - 配置颜色、字体、动画时即时看到飘字效果，所见即所得
+- **多彩颜色主题** - 提供 6 种预设颜色 + 随机模式
+- **四种字体风格** - 清新圆体 / 优雅宋体 / 现代黑体 / 手写楷体
+- **两种动画效果** - 飘升、飘落
 - **自定义密度和速度** - 可调整飘字的密度和速度
+- **播放控制条** - 暂停/继续、全屏、音乐开关、一键退出
 - **丰富的祝福语库** - 预置 200+ 条温馨祝福语
+- **配置摘要** - 创建完成后展示全部设置，一目了然
 - **一键分享** - 生成分享链接，好友即可查看
 - **响应式设计** - 完美支持移动端和桌面端
 - **背景音乐** - 本地 MP3，无需外链
@@ -203,7 +207,7 @@ LoveCode/
 
 - **前端框架**: Tailwind CSS（已本地化至 `js/vendor/tailwind.js`）
 - **图标 / HTTP**: FontAwesome、Axios（均已本地化，无 CDN 依赖）
-- **动画**: CSS Keyframes + JavaScript（飘升 / 飘落 / 波浪 / 螺旋）
+- **动画**: CSS Keyframes + JavaScript（飘升 / 飘落）+ 实时预览动画
 - **后端**: PHP + JSON 文件存储
 - **图片处理**: Canvas API
 
@@ -229,11 +233,13 @@ export const COLORS = [
 ```javascript
 export const ANIMATIONS = [
   { name: '飘升', value: 'float', class: 'float-animation' },
-  { name: '飘落', value: 'fall', class: 'float-fall' },
-  { name: '波浪', value: 'wave', class: 'float-wave' },
-  { name: '螺旋', value: 'spiral', class: 'float-spiral' }
+  { name: '飘落', value: 'fall', class: 'float-fall' }
 ];
 ```
+
+### 字体配置
+
+在 `js/config.js` 的 `FONT_STYLES` 中增删字体风格，新增字体同时在 `css/style.css` 添加对应的 `.font-xxx` 字体族定义。
 
 ### 后端配置
 

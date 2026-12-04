@@ -40,6 +40,7 @@ export async function saveConfigToBackend(state) {
           return img.replace(/^data:image\/jpeg;base64,/, '');
         }),
         selectedColor: state.selectedColor,
+        selectedFont: state.selectedFont || 'round',
         selectedAnimation: state.selectedAnimation || 'float',
         duration: state.duration,
         density: state.density || 'medium',

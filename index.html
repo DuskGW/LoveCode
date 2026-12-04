@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="LoveCode - 用代码传递温暖，生成专属动态祝福网页">
   <title>世界第二,你第一咯!</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💝</text></svg>">
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
@@ -32,92 +34,122 @@
   </script>
 </head>
 
-<body class="bg-gray-50 min-h-screen overflow-x-hidden">
+<body class="min-h-screen overflow-x-hidden">
+  <div id="ambient-bg" class="ambient-bg">
+    <span class="ambient-orb orb-1"></span>
+    <span class="ambient-orb orb-2"></span>
+    <span class="ambient-orb orb-3"></span>
+    <span class="ambient-orb orb-4"></span>
+  </div>
+
   <div id="image-carousel" class="fixed inset-0 z-10 opacity-30 pointer-events-none">
     <div class="carousel-container relative w-full h-full"></div>
   </div>
 
   <div class="action-container hidden" id="action-container">
-    <button class="action-main-btn" id="action-main-btn" title="功能菜单">
+    <button class="action-main-btn" id="action-main-btn" title="功能菜单" aria-label="功能菜单">
       <i class="fa fa-bars text-primary text-xl"></i>
     </button>
     <div class="action-sub-container" id="action-sub-container">
-      <button class="action-sub-btn" id="home-button" title="返回主页">
+      <button class="action-sub-btn" id="home-button" title="返回主页" aria-label="返回主页">
         <i class="fa fa-home text-primary text-xl"></i>
       </button>
-      <button class="action-sub-btn" id="author-button" title="开源地址">
+      <button class="action-sub-btn" id="author-button" title="开源地址" aria-label="开源地址">
         <i class="fa fa-github text-primary text-xl"></i>
       </button>
-      <button class="action-sub-btn" id="share-button" title="分享">
+      <button class="action-sub-btn" id="share-button" title="分享" aria-label="分享">
         <i class="fa fa-share-alt text-primary text-xl"></i>
       </button>
-      <button class="action-sub-btn" id="music-toggle" title="背景音乐">
+      <button class="action-sub-btn" id="music-toggle" title="背景音乐" aria-label="背景音乐">
         <i class="fa fa-music text-primary text-xl"></i>
       </button>
     </div>
   </div>
 
-  <audio id="background-music" loop preload="auto" volume="0.3">
+  <audio id="background-music" loop preload="auto">
     <source src="audio/background.mp3" type="audio/mpeg">
   </audio>
 
   <div id="control-panel" class="relative z-20">
-    <div id="step1" class="container mx-auto py-16 px-4">
-      <h1 class="text-[clamp(2rem,5vw,3rem)] font-bold text-center mb-8 text-gradient bg-gradient-to-r from-primary to-secondary">
-        选择一个开始
-      </h1>
-      <div class="flex flex-col gap-6 max-w-md mx-auto">
-        <button id="btn-self" class="bg-gradient-to-r from-orange-200 to-red-200 py-6 px-8 rounded-2xl shadow-lg flex items-center justify-center gap-3 hover:scale-105 transition-all">
-          <i class="fa fa-user text-pink-500 text-2xl"></i>
-          <span class="text-xl font-semibold">给自己</span>
-        </button>
-        <button id="btn-friend" class="bg-gradient-to-r from-cyan-200 to-purple-200 py-6 px-8 rounded-2xl shadow-lg flex items-center justify-center gap-3 hover:scale-105 transition-all">
-          <i class="fa fa-heart text-pink-500 text-2xl"></i>
-          <span class="text-xl font-semibold">给朋友</span>
-        </button>
+    <div id="step1" class="home-screen">
+      <div class="home-card">
+        <div class="home-badge"><i class="fa fa-heart"></i> LoveCode</div>
+        <h1 class="home-title">
+          <span class="title-line">把想说的话</span>
+          <span class="title-line title-accent">变成漫天星光</span>
+        </h1>
+        <p class="home-subtitle">上传照片 · 挑选颜色 · 写下心意<br>生成一份独一无二的动态祝福</p>
+        <div class="home-actions">
+          <button id="btn-self" class="home-btn home-btn-self">
+            <span class="home-btn-icon"><i class="fa fa-user"></i></span>
+            <span class="home-btn-text">
+              <strong>给自己</strong>
+              <small>送给努力生活的自己</small>
+            </span>
+            <i class="fa fa-chevron-right home-btn-arrow"></i>
+          </button>
+          <button id="btn-friend" class="home-btn home-btn-friend">
+            <span class="home-btn-icon"><i class="fa fa-heart"></i></span>
+            <span class="home-btn-text">
+              <strong>给朋友</strong>
+              <small>把温暖传递给重要的人</small>
+            </span>
+            <i class="fa fa-chevron-right home-btn-arrow"></i>
+          </button>
+        </div>
+        <div class="home-footer"><i class="fa fa-code"></i> 用代码传递温暖 · Made with love</div>
       </div>
     </div>
   </div>
 
-  <div id="chat-panel" class="hidden fixed inset-0 z-40 bg-gray-100 flex flex-col">
-    <div class="chat-header bg-white shadow-sm px-4 py-3 flex items-center justify-between flex-shrink-0">
-      <button id="chat-back" class="flex items-center gap-2 text-gray-600 hover:text-gray-900">
+  <div id="chat-panel" class="hidden fixed inset-0 z-40 flex flex-col">
+    <div class="chat-header flex items-center justify-between flex-shrink-0">
+      <button id="chat-back" class="chat-back flex items-center gap-2" aria-label="返回">
         <i class="fa fa-arrow-left"></i>
         <span>返回</span>
       </button>
       <div class="flex items-center gap-2">
-        <img src="images/robot.gif" 
-             alt="LoveCode小助手" 
-             class="w-8 h-8 rounded-full object-cover">
-        <span class="font-medium">LoveCode小助手</span>
+        <img src="images/robot.gif" alt="LoveCode小助手" class="chat-header-avatar">
+        <div class="chat-header-title">
+          <span class="font-medium">LoveCode 小助手</span>
+          <span class="chat-header-status"><i class="fa fa-circle"></i> 在线</span>
+        </div>
       </div>
-      <div class="w-8"></div>
+      <div class="step-badge" id="step-badge">1 / 6</div>
     </div>
-    
-    <div id="chat-messages" class="flex-1 overflow-y-auto p-4">
+
+    <div class="progress-track" id="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+
+    <div class="preview-strip" id="preview-strip">
+      <div class="preview-label"><i class="fa fa-eye"></i> 实时预览</div>
+      <div class="preview-float-box" id="preview-float-box"></div>
+    </div>
+
+    <div id="chat-messages" class="flex-1 overflow-y-auto">
       <div class="bot-message">
         <div class="flex gap-3">
-          <img src="images/robot.gif" 
-               alt="LoveCode小助手" 
-               class="w-8 h-8 rounded-full object-cover flex-shrink-0">
+          <img src="images/robot.gif" alt="LoveCode小助手" class="w-8 h-8 rounded-full object-cover flex-shrink-0">
           <div class="bg-white rounded-2xl rounded-tl-none px-4 py-3 shadow-sm max-w-[80%]">
             <p id="chat-welcome">嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！首先，我想知道你是要祝福谁呢？</p>
           </div>
         </div>
       </div>
     </div>
-    
-    <div id="chat-input-area" class="bg-white border-t px-4 py-3 flex-shrink-0">
+
+    <div id="chat-input-area" class="flex-shrink-0">
       <div id="chat-choices" class="flex flex-wrap gap-2 mb-3"></div>
       <div class="flex gap-2">
-        <input 
-          type="text" 
-          id="chat-input" 
-          placeholder="输入你的回答..." 
-          class="flex-1 border border-gray-300 rounded-full px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary"
+        <input
+          type="text"
+          id="chat-input"
+          placeholder="输入你的回答..."
+          class="flex-1 border rounded-full px-4 py-2"
           autocomplete="off"
+          aria-label="输入回答"
         >
-        <button id="chat-send" class="w-10 h-10 rounded-full bg-gradient-to-r from-primary to-secondary flex items-center justify-center text-white">
+        <button id="chat-send" class="chat-send-btn" aria-label="发送">
           <i class="fa fa-paper-plane"></i>
         </button>
       </div>
@@ -126,29 +158,38 @@
 
   <div id="play-area" class="fixed inset-0 z-30 hidden">
     <div id="float-container" class="fixed inset-0 z-30 pointer-events-none"></div>
+    <div class="play-overlay" id="play-overlay">
+      <div class="play-title" id="play-title"></div>
+      <div class="play-controls" id="play-controls">
+        <button class="play-ctrl" id="play-pause" title="暂停/继续" aria-label="暂停或继续"><i class="fa fa-pause"></i></button>
+        <button class="play-ctrl" id="play-fullscreen" title="全屏" aria-label="全屏"><i class="fa fa-expand"></i></button>
+        <button class="play-ctrl" id="play-music" title="音乐" aria-label="音乐开关"><i class="fa fa-music"></i></button>
+        <button class="play-ctrl play-ctrl-exit" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i></button>
+      </div>
+    </div>
   </div>
 
   <div id="result-panel" class="hidden container mx-auto py-16 px-4 relative z-20">
-    <div class="max-w-md mx-auto bg-white p-8 rounded-2xl shadow-lg bubble-arrow text-center">
-      <h2 class="text-2xl font-bold mb-6">创建成功！</h2>
-      <p class="mb-6">点击下方按钮开始预览播放，或分享给朋友</p>
+    <div class="result-card">
+      <div class="result-icon"><i class="fa fa-check"></i></div>
+      <h2 class="text-2xl font-bold mb-2">创建成功！</h2>
+      <p class="result-desc mb-6">点击下方按钮开始预览播放，或分享给朋友</p>
+      <div class="result-summary" id="result-summary"></div>
       <div class="mb-6">
-        <button id="start-play" class="w-full btn-primary mb-4">
+        <button id="start-play" class="w-full btn-primary mb-3">
           <i class="fa fa-play mr-2"></i>开始预览播放
         </button>
-        <button id="generate-share" class="w-full bg-purple-500 hover:bg-purple-600 text-white py-3 rounded-lg transition-colors">
+        <button id="generate-share" class="w-full btn-secondary">
           <i class="fa fa-share-alt mr-2"></i>生成分享链接
         </button>
       </div>
-      <div class="p-4 bg-gray-100 rounded-lg mb-4 hidden" id="share-link-container">
+      <div class="p-4 share-link-box hidden" id="share-link-container">
         <div class="flex items-center">
-          <input type="text" id="share-link" readonly class="flex-1 bg-transparent border-none text-sm p-0 focus:ring-0" />
-          <button id="copy-link" class="ml-2 px-3 py-1 bg-blue-500 text-white text-sm rounded hover:bg-blue-600 transition-colors">
-            复制分享链接
-          </button>
+          <input type="text" id="share-link" readonly class="flex-1 bg-transparent border-none text-sm p-0" aria-label="分享链接" />
+          <button id="copy-link" class="ml-2 px-3 py-1 copy-link-btn text-sm">复制</button>
         </div>
       </div>
-      <button id="restart-btn" class="text-blue-500 hover:underline">重新创建</button>
+      <button id="restart-btn" class="restart-btn">重新创建</button>
     </div>
   </div>
 
