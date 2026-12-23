@@ -784,7 +784,7 @@ export function openTemplateModal(callback, options = {}) {
     <div class="template-content">
       <div class="template-header">
         <h3>根据场景选择祝福语模板</h3>
-        <button class="template-close" id="template-close">&times;</button>
+        <button class="template-close" id="template-close" aria-label="关闭">&times;</button>
       </div>
       <div class="template-categories" id="template-categories">
       </div>

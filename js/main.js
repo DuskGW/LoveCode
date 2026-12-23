@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=20261225';
-import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=20261225';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=20261225';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=20261225';
-import { initSnow } from './snow.js?v=20261225';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=20261225';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=2026122401';
+import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122401';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122401';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122401';
+import { initSnow } from './snow.js?v=2026122401';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122401';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122401';
 
 let isMusicPlaying = false;
 const bgMusic = document.getElementById('background-music');
@@ -367,21 +367,23 @@ function showStageOptions(stage) {
       `;
       break;
   }
+
+  requestAnimationFrame(scrollChatToBottom);
 }
 
 function showImageUpload() {
   const choicesContainer = document.getElementById('chat-choices');
   
   choicesContainer.innerHTML = `
-    <div class="w-full">
+    <div class="chat-options-block">
       <label for="chat-image-upload" class="chat-image-upload">
-        <i class="fa fa-cloud-upload text-3xl text-gray-400 mb-2"></i>
+        <i class="fa fa-cloud-upload"></i>
         <p>点击或拖拽图片到此处上传作为背景图轮播</p>
-        <p class="text-sm text-gray-500 mt-1">最多5张图片，单张不超过10MB</p>
+        <p class="chat-upload-sub">最多 5 张图片，单张不超过 10MB</p>
         <input id="chat-image-upload" type="file" accept="image/*" multiple class="hidden">
       </label>
       <div id="chat-image-preview" class="chat-image-preview"></div>
-      <button class="chat-choice mt-3 w-full" onclick="confirmImageUpload()" id="confirm-image-btn" disabled>确认上传并继续</button>
+      <button class="chat-choice w-full chat-action-spaced" onclick="confirmImageUpload()" id="confirm-image-btn" disabled>确认上传并继续</button>
     </div>
   `;
 
@@ -571,8 +573,8 @@ function showColorOptions() {
   const promptText = isXmas ? '🎄 选个圣诞色作为漂浮气泡背景色吧~' : '🎨 选个颜色作为漂浮气泡背景色吧~';
   
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-4">${promptText}</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">${promptText}</p>
       <div class="chat-color-options-grid">
         ${colorOptions.map(color => `
           <div 
@@ -610,8 +612,8 @@ function showFontOptions() {
   const choicesContainer = document.getElementById('chat-choices');
 
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-3">✒️ 选一种喜欢的字体风格</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">✒️ 选一种喜欢的字体风格</p>
       <div class="font-options">
         ${FONT_STYLES.map(font => `
           <div
@@ -641,8 +643,8 @@ function showAnimationOptions() {
   const choicesContainer = document.getElementById('chat-choices');
   
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">选择动画效果</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">选择动画效果</p>
       <div class="chat-animation-options">
         ${ANIMATIONS.map(anim => `
           <div 
@@ -679,8 +681,8 @@ function showDensityOptions() {
   const choicesContainer = document.getElementById('chat-choices');
   
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">选择飘字密度</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">选择飘字密度</p>
       <div class="chat-density-options">
         ${DENSITY_OPTIONS.map(density => `
           <div 
@@ -709,22 +711,22 @@ function showSpeedSlider() {
   const choicesContainer = document.getElementById('chat-choices');
   
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">调整飘动速度</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">调整飘动速度</p>
       <input 
         type="range" 
         id="chat-speed-slider" 
         min="1" 
         max="8" 
         value="4" 
-        class="chat-speed-slider accent-blue-500"
+        class="chat-speed-slider"
       />
       <div class="chat-speed-label">
         <span>快</span>
         <span>当前: ${getSpeedLabel(4)}</span>
         <span>慢</span>
       </div>
-      <button class="chat-choice mt-3 w-full" onclick="confirmSpeed()">确认速度</button>
+      <button class="chat-choice w-full chat-action-spaced" onclick="confirmSpeed()">确认速度</button>
     </div>
   `;
 
@@ -779,17 +781,17 @@ function showTextsInput() {
   const templateBtnText = isXmas ? '🎄 切换圣诞模板' : '📖 选择其他模板';
 
   choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">${hintText}</p>
+    <div class="chat-options-block">
+      <p class="chat-option-hint">${hintText}</p>
       <textarea 
         id="chat-texts" 
         class="chat-textarea"
         placeholder="每行一条祝福内容，名字会自动添加在前面"
       >${escapeHtml(defaultTexts)}</textarea>
-      <div class="flex justify-center mt-3">
+      <div class="chat-inline-actions">
         <button class="chat-choice template-btn" onclick="openTemplate()">${templateBtnText}</button>
       </div>
-      <button class="chat-choice mt-2 w-full" onclick="confirmTexts()">确认内容</button>
+      <button class="chat-choice w-full chat-action-spaced" onclick="confirmTexts()">确认内容</button>
     </div>
   `;
 }

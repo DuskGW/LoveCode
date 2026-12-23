@@ -83,23 +83,23 @@ export class ImageCompressor {
 
 export function createProgressIndicator(container) {
   const progressContainer = document.createElement('div');
-  progressContainer.className = 'fixed top-4 right-4 bg-white shadow-lg rounded-lg p-4 z-50';
+  progressContainer.className = 'image-progress';
   progressContainer.id = 'image-progress-container';
   
   const title = document.createElement('div');
-  title.className = 'text-sm font-semibold mb-2';
+  title.className = 'image-progress-title';
   title.textContent = '图片处理中...';
   
   const progressBar = document.createElement('div');
-  progressBar.className = 'w-48 h-2 bg-gray-200 rounded-full overflow-hidden';
+  progressBar.className = 'image-progress-bar';
   
   const progressFill = document.createElement('div');
-  progressFill.className = 'h-full bg-blue-500 transition-all duration-300';
+  progressFill.className = 'image-progress-fill';
   progressFill.style.width = '0%';
   progressFill.id = 'image-progress-fill';
   
   const progressText = document.createElement('div');
-  progressText.className = 'text-xs text-gray-500 mt-1';
+  progressText.className = 'image-progress-text';
   progressText.textContent = '0%';
   progressText.id = 'image-progress-text';
   
