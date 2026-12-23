@@ -3,7 +3,7 @@
  * 飘出的祝福文字被圣诞树吸引，沿光轨飞入，从树底到树顶一圈圈堆积成树；
  * 成树后缓慢自转，点击树或控制条上的树按钮可散成星河，再重新聚成树。
  */
-import { FONT_STYLES } from './config.js?v=2026122405';
+import { FONT_STYLES } from './config.js?v=2026122408';
 
 const XMAS_PALETTE = [
   { bg: '#C9403A', fg: '#FFF8EC', glow: 'rgba(201,64,58,0.6)' },
@@ -939,7 +939,7 @@ function syncToggleButton() {
   const label = inGalaxy ? '重新聚成文字圣诞树' : '把圣诞树散成星河';
   btn.title = label;
   btn.setAttribute('aria-label', label);
-  btn.innerHTML = `<i class="fa ${inGalaxy ? 'fa-star' : 'fa-tree'}"></i>`;
+  btn.innerHTML = `<i class="fa ${inGalaxy ? 'fa-star' : 'fa-tree'}"></i><span class="play-ctrl-label">${inGalaxy ? '聚成树' : '散星河'}</span>`;
 }
 
 export function startTextTree(state, options = {}) {
@@ -1005,7 +1005,7 @@ export function stopTextTree() {
     btn.disabled = false;
     btn.title = '把圣诞树散成星河';
     btn.setAttribute('aria-label', '把圣诞树散成星河');
-    btn.innerHTML = '<i class="fa fa-tree"></i>';
+    btn.innerHTML = '<i class="fa fa-tree"></i><span class="play-ctrl-label">散星河</span>';
   }
 }
 

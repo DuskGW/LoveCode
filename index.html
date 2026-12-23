@@ -13,7 +13,7 @@
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=2026122405">
+  <link rel="stylesheet" href="css/style.css?v=2026122408">
   
   <script>
     tailwind.config = {
@@ -171,14 +171,20 @@
     <div id="float-container" aria-hidden="true"></div>
     <div class="play-xmas" aria-hidden="true">🎄 Merry Christmas</div>
     <div class="play-overlay" id="play-overlay">
-      <div class="play-title" id="play-title"></div>
       <div class="play-controls" id="play-controls">
-        <button class="play-ctrl" id="play-pause" title="暂停/继续" aria-label="暂停或继续"><i class="fa fa-pause"></i></button>
-        <button class="play-ctrl" id="play-fullscreen" title="全屏" aria-label="全屏"><i class="fa fa-expand"></i></button>
-        <button class="play-ctrl" id="play-music" title="音乐" aria-label="音乐开关"><i class="fa fa-music"></i></button>
-        <button class="play-ctrl play-ctrl-xmas" id="play-tree-toggle" title="把圣诞树散成星河" aria-label="把圣诞树散成星河"><i class="fa fa-tree"></i></button>
-        <button class="play-ctrl" id="play-share" title="分享" aria-label="分享"><i class="fa fa-share-alt"></i></button>
-        <button class="play-ctrl" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i></button>
+        <button class="play-controls-toggle" id="play-controls-toggle" type="button" aria-expanded="false" aria-controls="play-controls-panel" aria-label="展开播放控制">
+          <span class="play-controls-handle" aria-hidden="true"></span>
+          <span class="play-controls-toggle-text">操作</span>
+          <i class="fa fa-chevron-up" aria-hidden="true"></i>
+        </button>
+        <div class="play-controls-panel" id="play-controls-panel" aria-hidden="true">
+          <button class="play-ctrl" id="play-pause" title="暂停/继续" aria-label="暂停或继续"><i class="fa fa-pause"></i><span class="play-ctrl-label">暂停</span></button>
+          <button class="play-ctrl" id="play-fullscreen" title="全屏" aria-label="全屏"><i class="fa fa-expand"></i><span class="play-ctrl-label">全屏</span></button>
+          <button class="play-ctrl" id="play-music" title="音乐" aria-label="音乐开关"><i class="fa fa-music"></i><span class="play-ctrl-label">音乐</span></button>
+          <button class="play-ctrl play-ctrl-xmas" id="play-tree-toggle" title="把圣诞树散成星河" aria-label="把圣诞树散成星河"><i class="fa fa-tree"></i><span class="play-ctrl-label">散星河</span></button>
+          <button class="play-ctrl" id="play-share" title="分享" aria-label="分享"><i class="fa fa-share-alt"></i><span class="play-ctrl-label">分享</span></button>
+          <button class="play-ctrl" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i><span class="play-ctrl-label">退出</span></button>
+        </div>
       </div>
     </div>
   </div>
@@ -226,6 +232,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=2026122405"></script>
+  <script type="module" src="js/main.js?v=2026122408"></script>
 </body>
 </html>

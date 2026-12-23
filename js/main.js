@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122405';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122405';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122405';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122405';
-import { initSnow } from './snow.js?v=2026122405';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122405';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122405';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122408';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122408';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122408';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122408';
+import { initSnow } from './snow.js?v=2026122408';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122408';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122408';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -176,11 +176,22 @@ function initEventListeners() {
   if (treeToggleBtn) {
     treeToggleBtn.addEventListener('click', () => toggleTextTree());
   }
+  const playControlsToggle = document.getElementById('play-controls-toggle');
+  if (playControlsToggle) {
+    playControlsToggle.addEventListener('click', () => {
+      const controls = document.getElementById('play-controls');
+      setPlayControlsExpanded(!(controls && controls.classList.contains('expanded')));
+    });
+  }
   const playAreaEl = document.getElementById('play-area');
   if (playAreaEl) {
     playAreaEl.addEventListener('click', (e) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const insideControls = path.some(node => node && node.id === 'play-controls')
+        || !!(e.target && e.target.closest && e.target.closest('.play-controls'));
+      if (!insideControls) setPlayControlsExpanded(false);
       if (!isChristmasTheme() || !stateManager.get('isPlaying')) return;
-      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (insideControls || (e.target && e.target.closest && e.target.closest('button'))) return;
       if (hitTestTextTree(e.clientX, e.clientY)) toggleTextTree();
     });
   }
@@ -1391,12 +1402,18 @@ function updateMusicUI(playing) {
     if (actionIcon) actionIcon.className = 'fa fa-pause text-primary text-xl';
     if (actionBtn) actionBtn.classList.add('music-pulse');
     if (playIcon) playIcon.className = 'fa fa-pause';
-    if (playBtn) playBtn.title = '暂停音乐';
+    if (playBtn) {
+      playBtn.title = '暂停音乐';
+      playBtn.setAttribute('aria-label', '暂停音乐');
+    }
   } else {
     if (actionIcon) actionIcon.className = 'fa fa-music text-primary text-xl';
     if (actionBtn) actionBtn.classList.remove('music-pulse');
     if (playIcon) playIcon.className = 'fa fa-music';
-    if (playBtn) playBtn.title = '播放音乐';
+    if (playBtn) {
+      playBtn.title = '播放音乐';
+      playBtn.setAttribute('aria-label', '播放音乐');
+    }
   }
   isMusicPlaying = playing;
 }
@@ -1537,12 +1554,7 @@ function startPlay() {
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.add('hidden');
   document.getElementById('action-container').classList.add('hidden');
-
-  const title = document.getElementById('play-title');
-  if (title) {
-    const name = stateManager.get('friendName') || '亲爱的';
-    title.textContent = stateManager.get('isFriend') ? `送给 ${name} 的祝福` : '送给自己的一份温柔';
-  }
+  setPlayControlsExpanded(false);
   updatePlayPauseUI(false);
 
   createImageCarousel(stateManager.get('images'), stateManager.get('duration'));
@@ -1573,6 +1585,7 @@ function stopPlay() {
   document.getElementById('play-area').classList.remove('force-fullscreen');
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
+  setPlayControlsExpanded(false);
   stopFloatAnimation();
   stopImageCarousel();
   stopTextTree();
@@ -1594,11 +1607,31 @@ function togglePlayPause() {
   }
 }
 
+function setPlayControlsExpanded(expanded) {
+  const controls = document.getElementById('play-controls');
+  const toggle = document.getElementById('play-controls-toggle');
+  if (!controls || !toggle) return;
+  controls.classList.toggle('expanded', expanded);
+  toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  toggle.setAttribute('aria-label', expanded ? '收起播放控制' : '展开播放控制');
+  const panel = document.getElementById('play-controls-panel');
+  if (panel) {
+    panel.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+    panel.inert = !expanded;
+  }
+  const text = toggle.querySelector('.play-controls-toggle-text');
+  if (text) text.textContent = expanded ? '收起' : '操作';
+}
+
 function updatePlayPauseUI(paused) {
   const btn = document.getElementById('play-pause');
   if (!btn) return;
-  btn.innerHTML = paused ? '<i class="fa fa-play"></i>' : '<i class="fa fa-pause"></i>';
+  const icon = btn.querySelector('i');
+  if (icon) icon.className = paused ? 'fa fa-play' : 'fa fa-pause';
+  const label = btn.querySelector('.play-ctrl-label');
+  if (label) label.textContent = paused ? '继续' : '暂停';
   btn.title = paused ? '继续' : '暂停';
+  btn.setAttribute('aria-label', paused ? '继续播放' : '暂停播放');
 }
 
 function toggleFullscreen() {
