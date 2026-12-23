@@ -1,69 +1,68 @@
-@layer utilities {
-  .content-auto { content-visibility: auto; }
-  .text-gradient {
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-  }
-  .bubble-arrow { position: relative; }
-  .bubble-arrow::before {
-    content: '';
-    position: absolute;
-    width: 0;
-    height: 0;
-    border-left: 12px solid transparent;
-    border-right: 12px solid transparent;
-    border-bottom: 12px solid white;
-    top: -12px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-  .loader {
-    display: inline-block;
-    width: 16px;
-    height: 16px;
-    border: 3px solid rgba(255,255,255,.3);
-    border-radius: 50%;
-    border-top-color: white;
-    animation: spin 1s ease-in-out infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .float-animation { animation: float 12s linear forwards; }
-  @keyframes float {
-    0% { transform: translateY(100vh) translateX(0); opacity: 0; }
-    5% { opacity: 1; }
-    95% { opacity: 1; }
-    100% { transform: translateY(-20vh) translateX(calc(var(--x-offset) * 1px)); opacity: 0; }
-  }
-  .carousel-item {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
-    opacity: 0;
-    transition: opacity 1s ease-in-out;
-  }
-  .carousel-item.active { opacity: 1; }
-  .music-pulse {
-    animation: pulse 2s infinite;
-  }
-  @keyframes pulse {
-    0% { transform: scale(1); }
-    50% { transform: scale(1.1); }
-    100% { transform: scale(1); }
-  }
-  .float-fall { animation: fall 8s linear forwards; }
-  @keyframes fall {
-    0% { transform: translateY(-20vh) translateX(0); opacity: 0; }
-    10% { opacity: 1; }
-    90% { opacity: 1; }
-    100% { transform: translateY(100vh) translateX(calc(var(--x-offset) * 1px)); opacity: 0; }
-  }
+/* 基础动画与工具类：直接写在顶层，不使用原生 @layer（兼容更老的浏览器） */
+.content-auto { content-visibility: auto; }
+.text-gradient {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+.bubble-arrow { position: relative; }
+.bubble-arrow::before {
+  content: '';
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-bottom: 12px solid white;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.loader {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid rgba(255,255,255,.3);
+  border-radius: 50%;
+  border-top-color: white;
+  animation: lc-spin 1s ease-in-out infinite;
+}
+@keyframes lc-spin { to { transform: rotate(360deg); } }
+.float-animation { animation: lc-float 12s linear forwards; }
+@keyframes lc-float {
+  0% { transform: translateY(100vh) translateX(0); opacity: 0; }
+  5% { opacity: 1; }
+  95% { opacity: 1; }
+  100% { transform: translateY(-20vh) translateX(calc(var(--x-offset) * 1px)); opacity: 0; }
+}
+.carousel-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  opacity: 0;
+  transition: opacity 1s ease-in-out;
+}
+.carousel-item.active { opacity: 1; }
+.music-pulse {
+  animation: lc-pulse 2s infinite;
+}
+@keyframes lc-pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+.float-fall { animation: lc-fall 8s linear forwards; }
+@keyframes lc-fall {
+  0% { transform: translateY(-20vh) translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(100vh) translateX(calc(var(--x-offset) * 1px)); opacity: 0; }
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -374,6 +373,11 @@ label[for="image-upload"]:hover {
 .pastel-blue { background-color: #87CEEB; }
 .pastel-purple { background-color: #E6E6FA; }
 .pastel-yellow { background-color: #FFFACD; }
+/* 圣诞限定配色 */
+.xmas-red { background-color: #C9403A; color: #FFF8EC; }
+.xmas-green { background-color: #2F7D5B; color: #FFF8EC; }
+.xmas-gold { background-color: #F0D58C; color: #5A4210; }
+.xmas-blue { background-color: #6E97CC; color: #FFFFFF; }
 .float-animation, .float-fall {
   pointer-events: none;
   will-change: transform, opacity;
@@ -394,35 +398,6 @@ label[for="image-upload"]:hover {
   color: white;
   font-size: 1.2rem;
 }
-
-.preview-panel {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.8);
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: white;
-}
-.preview-close {
-  position: absolute;
-  top: 2rem;
-  right: 2rem;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: white;
-  color: #333;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  border: none;
-  font-size: 1.2rem;
-}
-.preview-close:hover { background: #f0f0f0; }
 
 .template-modal {
   position: fixed;
@@ -692,8 +667,8 @@ label[for="image-upload"]:hover {
   overflow: hidden;
 }
 .message-avatar.bot {
-  background: #C0482F;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  background: transparent;
+  box-shadow: none;
 }
 .message-avatar.user {
   background: #C0482F;
@@ -1155,6 +1130,30 @@ label[for="image-upload"]:hover {
 }
 .ambient-orb { display: none; }
 
+/* 圣诞限定飘雪画布：仅在「圣诞限定」入口（body.christmas-mode）中显示 */
+#snow-canvas {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 45;
+  pointer-events: none;
+}
+body.christmas-mode #snow-canvas { display: block; }
+
+/* 文字圣诞树画布：只在圣诞限定播放页显示 */
+#text-tree-canvas {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 31;
+  pointer-events: none;
+}
+body.christmas-mode #text-tree-canvas { display: block; }
+
 /* 首页 */
 .home-screen {
   min-height: 100vh;
@@ -1172,6 +1171,18 @@ label[for="image-upload"]:hover {
   padding: 2.5rem 2rem 1.75rem;
   box-shadow: 0 1px 3px rgba(0,0,0,0.04);
   text-align: center;
+}
+/* 圣诞限定：结果卡与访客引导卡顶部的红绿金彩带 */
+body.christmas-mode .result-card::before,
+body.christmas-mode .guide-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #2F7D5B 0 16px, #C9403A 16px 32px, #E8C56E 32px 48px);
+  pointer-events: none;
 }
 .home-badge {
   display: inline-flex;
@@ -1204,6 +1215,7 @@ label[for="image-upload"]:hover {
   line-height: 1.9;
   margin-bottom: 2rem;
 }
+.xmas-inline { font-size: 0.8rem; }
 .home-actions {
   display: flex;
   flex-direction: column;
@@ -1244,6 +1256,22 @@ label[for="image-upload"]:hover {
 .home-btn-text small { font-size: 0.75rem; color: #9A938A; }
 .home-btn-arrow { color: #C4BDB3; transition: color 0.15s ease; }
 .home-btn:hover .home-btn-arrow { color: #C0482F; }
+/* 圣诞限定入口按钮 */
+.home-btn-xmas {
+  border-color: #D7E6DA;
+  background: #FCFEFC;
+}
+.home-btn-xmas .home-btn-icon {
+  color: #2F7D5B;
+  background: #E9F3EC;
+}
+.home-btn-xmas .home-btn-text small { color: #6F9A84; }
+.home-btn-xmas:hover {
+  border-color: #2F7D5B;
+  background: #F6FBF7;
+}
+.home-btn-xmas:hover .home-btn-arrow { color: #2F7D5B; }
+.home-btn-xmas:active { background: #EEF7F1; }
 .home-footer {
   margin-top: 1.75rem;
   padding-top: 1.25rem;
@@ -1286,39 +1314,6 @@ label[for="image-upload"]:hover {
   width: 16.66%;
   background: #C0482F;
   transition: width 0.3s ease;
-}
-
-/* 实时预览窗 */
-.preview-strip {
-  height: 84px;
-  flex-shrink: 0;
-  position: relative;
-  margin: 0.75rem 1rem 0;
-  border-radius: 6px;
-  overflow: hidden;
-  background: #2B2926;
-  border: 1px solid #D8D3C9;
-}
-.preview-label {
-  position: absolute;
-  top: 0.5rem;
-  left: 0.6rem;
-  z-index: 5;
-  font-size: 0.6875rem;
-  color: #CFC9BF;
-  background: rgba(0,0,0,0.35);
-  padding: 0.15rem 0.5rem;
-  border-radius: 3px;
-}
-.preview-float-box {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-.preview-float-box > div {
-  font-size: 0.75rem !important;
-  padding: 0.2rem 0.6rem !important;
-  opacity: 0;
 }
 
 /* 字体选项 */
@@ -1376,6 +1371,25 @@ label[for="image-upload"]:hover {
   z-index: 40;
   pointer-events: none;
 }
+/* 播放页左上角圣诞角标（仅圣诞限定模式显示） */
+.play-xmas {
+  display: none;
+  position: absolute;
+  top: 1.5rem;
+  left: 1.25rem;
+  z-index: 40;
+  pointer-events: none;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: #FFF8EC;
+  background: rgba(47, 125, 91, 0.72);
+  border: 1px solid rgba(232, 197, 110, 0.55);
+  padding: 0.3rem 0.65rem;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+body.christmas-mode .play-xmas { display: block; }
 .play-title {
   position: absolute;
   top: 1.5rem;
@@ -1420,9 +1434,21 @@ label[for="image-upload"]:hover {
 }
 .play-ctrl:hover { background: #F0EDE8; }
 .play-ctrl-exit { background: #FAF9F6; color: #5C554C; }
+/* 圣诞限定：文字圣诞树切换按钮 */
+.play-ctrl-xmas {
+  display: none;
+  background: #EEF7F1;
+  color: #2F7D5B;
+}
+body.christmas-mode .play-ctrl-xmas { display: flex; }
+.play-ctrl-xmas:hover { background: #E2F0E6; }
+.play-ctrl-xmas.active { background: #2F7D5B; color: #FFF8EC; }
+.play-ctrl-xmas:disabled { opacity: 0.55; cursor: default; }
 
 /* 结果页 */
 .result-card {
+  position: relative;
+  overflow: hidden;
   max-width: 440px;
   margin: 0 auto;
   background: #FFFFFF;
@@ -1502,6 +1528,8 @@ label[for="image-upload"]:hover {
 
 /* 分享引导卡（信笺封面） */
 .guide-card {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   max-width: 430px;
   background: #FFFFFF;
@@ -1630,7 +1658,6 @@ label[for="image-upload"]:hover {
   .home-card { padding: 2rem 1.5rem 1.5rem; border-radius: 8px; }
   .home-btn { padding: 0.8rem 0.9rem; }
   .home-btn-icon { width: 2.25rem; height: 2.25rem; }
-  .preview-strip { height: 72px; margin: 0.5rem 0.75rem 0; }
   .font-options { gap: 0.5rem; }
   .font-option { padding: 0.65rem; }
   .play-controls { bottom: 1.25rem; }
@@ -1759,4 +1786,7 @@ button, a, input {
 }
 #play-area.force-fullscreen .play-controls {
   bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 480px) {
+  body.christmas-mode .play-xmas { display: none; }
 }

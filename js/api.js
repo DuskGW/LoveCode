@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=20261205';
+import { BACKEND_CONFIG } from './config.js?v=20261225';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -19,7 +19,9 @@ export async function requestWithRetry(url, options, retryCount = 0) {
     });
     return response;
   } catch (error) {
-    if (retryCount < BACKEND_CONFIG.MAX_RETRY && error.code !== 'ECONNABORTED') {
+    const status = error.response ? error.response.status : 0;
+    const retryable = status === 0 || status >= 500;
+    if (retryable && retryCount < BACKEND_CONFIG.MAX_RETRY && error.code !== 'ECONNABORTED') {
       await new Promise(resolve => setTimeout(resolve, (retryCount + 1) * 1000));
       return requestWithRetry(url, options, retryCount + 1);
     }
@@ -27,59 +29,94 @@ export async function requestWithRetry(url, options, retryCount = 0) {
   }
 }
 
-export async function saveConfigToBackend(state) {
-  try {
-    const shareId = state.shareId || Math.random().toString(36).substr(2, 9);
+const SHARE_ID_LENGTH = 6;
 
-    const configData = {
-      id: shareId,
-      config: {
-        isFriend: state.isFriend,
-        friendName: state.friendName,
-        images: state.images.map(img => {
-          return img.replace(/^data:image\/jpeg;base64,/, '');
-        }),
-        selectedColor: state.selectedColor,
-        selectedFont: state.selectedFont || 'round',
-        selectedAnimation: state.selectedAnimation || 'float',
-        duration: state.duration,
-        density: state.density || 'medium',
-        floatTexts: state.floatTexts
-      },
-      expire: Date.now() + 7 * 24 * 60 * 60 * 1000,
-      createTime: Date.now(),
-      client: navigator.userAgent.substring(0, 200),
-      viewCount: 0
-    };
+function generateShareId(length = SHARE_ID_LENGTH) {
+  const chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const maxByte = 248; // 62 * 4，丢弃 >=248 的字节以消除取模偏差
+  const hasCrypto = typeof globalThis.crypto !== 'undefined' && globalThis.crypto.getRandomValues;
+  const buf = new Uint8Array(32);
+  let id = '';
 
-    const response = await requestWithRetry(
-      `${BACKEND_CONFIG.API_BASE}/save.php`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        data: configData
+  while (id.length < length) {
+    if (hasCrypto) {
+      globalThis.crypto.getRandomValues(buf);
+      for (let i = 0; i < buf.length && id.length < length; i++) {
+        if (buf[i] < maxByte) id += chars[buf[i] % chars.length];
       }
-    );
-
-    if (response.data.success) {
-      showToast('保存成功', 'success');
-      return shareId;
     } else {
-      throw new Error('保存失败: ' + (response.data.message || '未知错误'));
+      id += chars[Math.floor(Math.random() * chars.length)];
     }
-  } catch (error) {
-    console.error('云端保存失败:', error);
-    showToast('保存失败：' + error.message, 'error');
-    throw error;
   }
+  return id;
+}
+
+export async function saveConfigToBackend(state) {
+  const configPayload = {
+    isFriend: state.isFriend,
+    friendName: state.friendName,
+    images: (Array.isArray(state.images) ? state.images : []).map(img => {
+      return String(img).replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+    }),
+    selectedColor: state.selectedColor,
+    selectedFont: state.selectedFont || 'round',
+    selectedAnimation: state.selectedAnimation || 'float',
+    duration: state.duration,
+    density: state.density || 'medium',
+    floatTexts: state.floatTexts,
+    theme: state.theme === 'christmas' ? 'christmas' : ''
+  };
+  const client = navigator.userAgent.substring(0, 200);
+
+  // 每次分享生成全新 6 位 ID（服务端禁止覆盖，旧链接不受影响）
+  const maxAttempts = 3;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const shareId = generateShareId();
+    try {
+      const response = await requestWithRetry(
+        `${BACKEND_CONFIG.API_BASE}/save.php`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          data: {
+            id: shareId,
+            config: configPayload,
+            client
+          }
+        }
+      );
+
+      if (response.data.success) {
+        showToast('保存成功', 'success');
+        return shareId;
+      }
+      throw new Error('保存失败: ' + (response.data.message || '未知错误'));
+    } catch (error) {
+      lastError = error;
+      // 短 ID 极小概率撞号：409 时换一个 ID 重试
+      if (error.response && error.response.status === 409 && attempt < maxAttempts - 1) {
+        continue;
+      }
+      break;
+    }
+  }
+
+  console.error('云端保存失败:', lastError);
+  const message = lastError && lastError.response && lastError.response.data && lastError.response.data.message
+    ? lastError.response.data.message
+    : (lastError ? lastError.message : '未知错误');
+  showToast('保存失败：' + message, 'error');
+  throw lastError;
 }
 
 export async function loadConfigFromBackend(shareId) {
   try {
     const response = await requestWithRetry(
-      `${BACKEND_CONFIG.API_BASE}/load.php?id=${shareId}`,
+      `${BACKEND_CONFIG.API_BASE}/load.php?id=${encodeURIComponent(shareId)}`,
       {
         method: 'GET',
         headers: {
@@ -94,17 +131,35 @@ export async function loadConfigFromBackend(shareId) {
 
     const configData = response.data.data;
 
+    if (!configData || !configData.config || typeof configData.config !== 'object') {
+      throw new Error('配置数据异常');
+    }
+
     if (Date.now() > configData.expire) {
       showToast('分享链接已过期', 'error');
       return false;
     }
 
-    configData.config.images = configData.config.images.map(img => {
-      return `data:image/jpeg;base64,${img}`;
-    });
+    const raw = configData.config;
+    const images = Array.isArray(raw.images)
+      ? raw.images
+          .filter(img => typeof img === 'string' && img.length > 0)
+          .map(img => (img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`))
+      : [];
 
     return {
-      ...configData.config,
+      isFriend: raw.isFriend === true,
+      friendName: typeof raw.friendName === 'string' && raw.friendName ? raw.friendName : '亲爱的',
+      images,
+      selectedColor: typeof raw.selectedColor === 'string' ? raw.selectedColor : 'random',
+      selectedFont: typeof raw.selectedFont === 'string' && raw.selectedFont ? raw.selectedFont : 'round',
+      selectedAnimation: typeof raw.selectedAnimation === 'string' ? raw.selectedAnimation : 'float',
+      duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : 4,
+      density: typeof raw.density === 'string' ? raw.density : 'medium',
+      floatTexts: Array.isArray(raw.floatTexts)
+        ? raw.floatTexts.filter(text => typeof text === 'string').slice(0, 100)
+        : [],
+      theme: raw.theme === 'christmas' ? 'christmas' : '',
       shareId,
       isSharedPlay: true,
       viewCount: configData.viewCount || 0

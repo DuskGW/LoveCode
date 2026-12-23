@@ -19,13 +19,90 @@ if ($allowedOrigin !== null) {
 }
 
 $storage_path = __DIR__ . '/storage/';
+$rate_limit_max = 60;
+$rate_limit_window = 60;
+
+if (!is_dir($storage_path)) {
+    mkdir($storage_path, 0755, true);
+}
 
 function validateId($id) {
     return preg_match('/^[a-zA-Z0-9]{6,12}$/', $id);
 }
 
+function getClientIP() {
+    $remote = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
+    if (filter_var($remote, FILTER_VALIDATE_IP)) {
+        return $remote;
+    }
+    return 'unknown';
+}
+
+function checkRateLimit($ip, $maxRequests, $windowSeconds) {
+    $cacheFile = __DIR__ . '/storage/rate_limit_stats_' . md5($ip) . '.txt';
+    // 'c+' 打开并加文件锁，保证「读-改-写」原子执行，避免并发绕过限流
+    $fp = @fopen($cacheFile, 'c+');
+    if ($fp === false) {
+        return true;
+    }
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        return true;
+    }
+
+    $content = stream_get_contents($fp);
+    $data = json_decode($content, true);
+    $now = time();
+
+    if (!is_array($data) || !isset($data['count'], $data['time']) || ($now - $data['time']) > $windowSeconds) {
+        $data = ['count' => 1, 'time' => $now];
+        $allowed = true;
+    } elseif ($data['count'] >= $maxRequests) {
+        $allowed = false;
+    } else {
+        $data['count']++;
+        $allowed = true;
+    }
+
+    if ($allowed) {
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode($data));
+        fflush($fp);
+    }
+
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $allowed;
+}
+
+function cleanupRateLimitFiles($path, $maxAgeSeconds) {
+    $threshold = time() - $maxAgeSeconds;
+    $files = glob($path . 'rate_limit_stats_*.txt');
+    if (!$files) return;
+    foreach ($files as $file) {
+        if (is_file($file) && filemtime($file) < $threshold) {
+            @unlink($file);
+        }
+    }
+}
+
+if (mt_rand(1, 10) === 1) {
+    cleanupRateLimitFiles($storage_path, 3600);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
+    exit;
+}
+
+$clientIP = getClientIP();
+if (!checkRateLimit($clientIP, $rate_limit_max, $rate_limit_window)) {
+    http_response_code(429);
+    echo json_encode([
+        'success' => false,
+        'message' => '请求过于频繁，请稍后再试'
+    ]);
     exit;
 }
 

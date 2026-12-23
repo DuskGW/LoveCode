@@ -10,12 +10,13 @@ export const DEFAULT_CONFIG = {
   friendName: '亲爱的',
   images: [],
   selectedColor: 'random',
-  selectedFont: 'elegant',
+  selectedFont: 'round',
   selectedAnimation: 'float',
   duration: 4,
   floatTexts: [],
   density: 'medium',
-  uploadedFileHashes: []
+  uploadedFileHashes: [],
+  theme: ''
 };
 
 export const COLORS = [
@@ -27,6 +28,21 @@ export const COLORS = [
   { name: '柠檬黄', value: 'pastel-yellow', color: '#FFFACD' },
   { name: '随机颜色', value: 'random', color: 'linear-gradient(45deg, #FFB7C5, #FF6B9D, #FF7F7F, #FFB347, #98FB98, #7CCD7C, #87CEEB, #DDA0DD, #E6E6FA, #FFFACD)' }
 ];
+
+// 仅在「圣诞限定」入口内提供的配色
+export const CHRISTMAS_COLORS = [
+  { name: '圣诞红', value: 'xmas-red', color: '#C9403A' },
+  { name: '松针绿', value: 'xmas-green', color: '#2F7D5B' },
+  { name: '香槟金', value: 'xmas-gold', color: '#F0D58C' },
+  { name: '雪夜蓝', value: 'xmas-blue', color: '#6E97CC' }
+];
+
+export function getColorOptions(theme) {
+  if (theme === 'christmas') {
+    return [...CHRISTMAS_COLORS, ...COLORS];
+  }
+  return [...COLORS];
+}
 
 export const ANIMATIONS = [
   { name: '飘升', value: 'float', class: 'float-animation' },

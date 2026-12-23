@@ -50,22 +50,41 @@ function getClientIP() {
 }
 
 function checkRateLimit($ip, $maxRequests, $windowSeconds) {
-    $cacheFile = __DIR__ . '/storage/rate_limit_' . md5($ip) . '.txt';
-    if (!file_exists($cacheFile)) {
-        file_put_contents($cacheFile, json_encode(['count' => 1, 'time' => time()]));
+    $cacheFile = __DIR__ . '/storage/rate_limit_save_' . md5($ip) . '.txt';
+    // 'c+' 打开并加文件锁，保证「读-改-写」原子执行，避免并发绕过限流
+    $fp = @fopen($cacheFile, 'c+');
+    if ($fp === false) {
         return true;
     }
-    $data = json_decode(file_get_contents($cacheFile), true);
-    if (time() - $data['time'] > $windowSeconds) {
-        file_put_contents($cacheFile, json_encode(['count' => 1, 'time' => time()]));
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
         return true;
     }
-    if ($data['count'] >= $maxRequests) {
-        return false;
+
+    $content = stream_get_contents($fp);
+    $data = json_decode($content, true);
+    $now = time();
+
+    if (!is_array($data) || !isset($data['count'], $data['time']) || ($now - $data['time']) > $windowSeconds) {
+        $data = ['count' => 1, 'time' => $now];
+        $allowed = true;
+    } elseif ($data['count'] >= $maxRequests) {
+        $allowed = false;
+    } else {
+        $data['count']++;
+        $allowed = true;
     }
-    $data['count']++;
-    file_put_contents($cacheFile, json_encode($data));
-    return true;
+
+    if ($allowed) {
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode($data));
+        fflush($fp);
+    }
+
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $allowed;
 }
 
 function validateId($id) {
@@ -80,18 +99,48 @@ function cleanupExpiredFiles($path, $expireTime) {
 
     foreach ($files as $file) {
         if (!is_file($file)) continue;
+        // 跳过刚创建的文件，避免与正在写入的请求产生竞争
+        if (time() - filemtime($file) < 60) continue;
 
         $content = file_get_contents($file);
         $data = json_decode($content, true);
 
-        if (!$data || $now > $data['expire']) {
-            unlink($file);
+        if (!is_array($data) || !isset($data['expire']) || $now > $data['expire']) {
+            @unlink($file);
+        }
+    }
+}
+
+function cleanupRuntimeFiles($path, $maxAgeSeconds) {
+    $threshold = time() - $maxAgeSeconds;
+
+    // 清理过期的限流记录文件，避免 storage 目录无限增长
+    $rateFiles = glob($path . 'rate_limit_*.txt');
+    if ($rateFiles) {
+        foreach ($rateFiles as $file) {
+            if (is_file($file) && filemtime($file) < $threshold) {
+                @unlink($file);
+            }
+        }
+    }
+
+    // 清理异常退出遗留的临时文件
+    $tmpFiles = glob($path . '*.tmp');
+    if ($tmpFiles) {
+        foreach ($tmpFiles as $file) {
+            if (is_file($file) && filemtime($file) < $threshold) {
+                @unlink($file);
+            }
         }
     }
 }
 
 if (mt_rand(1, 100) <= $config['cleanup_probability'] * 100) {
     cleanupExpiredFiles($config['storage_path'], $config['expire_time']);
+}
+// 限流记录文件与临时文件每小时清理一次（每次请求都会判断，开销很小）
+if (mt_rand(1, 10) === 1) {
+    cleanupRuntimeFiles($config['storage_path'], 3600);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -112,7 +161,7 @@ if (!checkRateLimit($clientIP, $config['rate_limit_max'], $config['rate_limit_wi
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = json_decode(file_get_contents('php://input'), true);
 
-    if (!$data || !isset($data['id'], $data['config'])) {
+    if (!is_array($data) || !isset($data['id'], $data['config']) || !is_string($data['id']) || !is_array($data['config'])) {
         http_response_code(400);
         echo json_encode([
             'success' => false,
@@ -132,8 +181,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    // 只接受白名单字段，过期时间与创建时间由服务端生成
+    $in = $data['config'];
+    $cleanConfig = [
+        'isFriend' => !empty($in['isFriend']),
+        'friendName' => (isset($in['friendName']) && is_string($in['friendName'])) ? $in['friendName'] : '亲爱的',
+        'images' => [],
+        'selectedColor' => (isset($in['selectedColor']) && is_string($in['selectedColor'])) ? $in['selectedColor'] : 'random',
+        'selectedFont' => (isset($in['selectedFont']) && is_string($in['selectedFont'])) ? $in['selectedFont'] : 'round',
+        'selectedAnimation' => (isset($in['selectedAnimation']) && is_string($in['selectedAnimation'])) ? $in['selectedAnimation'] : 'float',
+        'duration' => (isset($in['duration']) && is_numeric($in['duration'])) ? (int)$in['duration'] : 4,
+        'density' => (isset($in['density']) && is_string($in['density'])) ? $in['density'] : 'medium',
+        'floatTexts' => [],
+        'theme' => (isset($in['theme']) && $in['theme'] === 'christmas') ? 'christmas' : ''
+    ];
+
+    if (isset($in['images']) && is_array($in['images'])) {
+        foreach ($in['images'] as $img) {
+            if (count($cleanConfig['images']) >= 5) break;
+            if (is_string($img) && $img !== '') {
+                $cleanConfig['images'][] = $img;
+            }
+        }
+    }
+
+    if (isset($in['floatTexts']) && is_array($in['floatTexts'])) {
+        foreach ($in['floatTexts'] as $text) {
+            if (count($cleanConfig['floatTexts']) >= 100) break;
+            if (is_string($text)) {
+                $cleanConfig['floatTexts'][] = $text;
+            }
+        }
+    }
+
+    $nowMs = (int)round(microtime(true) * 1000);
+    $record = [
+        'id' => $id,
+        'config' => $cleanConfig,
+        'expire' => $nowMs + $config['expire_time'] * 1000,
+        'createTime' => $nowMs,
+        'client' => (isset($data['client']) && is_string($data['client'])) ? substr($data['client'], 0, 200) : '',
+        'viewCount' => 0
+    ];
+
     $filePath = $config['storage_path'] . $id . '.json';
-    $jsonData = json_encode($data, JSON_UNESCAPED_UNICODE);
+    $jsonData = json_encode($record, JSON_UNESCAPED_UNICODE);
 
     if (strlen($jsonData) > $config['max_size']) {
         http_response_code(413);
@@ -144,21 +236,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $tempFile = $config['storage_path'] . uniqid() . '.tmp';
-    if (file_put_contents($tempFile, $jsonData) === false) {
-        http_response_code(500);
-        logError('Failed to write temp file: ' . $tempFile);
-        echo json_encode([
-            'success' => false,
-            'message' => '保存失败'
-        ]);
+    // 首次保存后禁止覆盖：用 'x'（O_EXCL）原子创建，ID 已存在时不会覆盖原文件
+    $fp = @fopen($filePath, 'x');
+    if ($fp === false) {
+        if (file_exists($filePath)) {
+            http_response_code(409);
+            echo json_encode([
+                'success' => false,
+                'message' => '该分享ID已存在，禁止覆盖'
+            ]);
+        } else {
+            http_response_code(500);
+            logError('Failed to create file: ' . $filePath);
+            echo json_encode([
+                'success' => false,
+                'message' => '保存失败'
+            ]);
+        }
         exit;
     }
-    
-    if (!rename($tempFile, $filePath)) {
-        unlink($tempFile);
+
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        @unlink($filePath);
         http_response_code(500);
-        logError('Failed to rename temp file: ' . $tempFile . ' to ' . $filePath);
+        logError('Failed to lock file: ' . $filePath);
         echo json_encode([
             'success' => false,
             'message' => '保存失败'
@@ -166,14 +268,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    chmod($filePath, 0644);
+    $written = fwrite($fp, $jsonData);
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+
+    if ($written !== strlen($jsonData)) {
+        @unlink($filePath);
+        http_response_code(500);
+        logError('Failed to write file: ' . $filePath);
+        echo json_encode([
+            'success' => false,
+            'message' => '保存失败'
+        ]);
+        exit;
+    }
+
+    @chmod($filePath, 0644);
 
     echo json_encode([
         'success' => true,
         'message' => '保存成功',
         'data' => [
             'id' => $id,
-            'expire' => $data['expire']
+            'expire' => $record['expire']
         ]
     ]);
     exit;

@@ -1,4 +1,76 @@
 export const TEMPLATES = {
+  christmas: {
+    name: '圣诞祝福',
+    icon: 'fa-tree',
+    items: [
+      {
+        name: '温馨圣诞',
+        content: `圣诞快乐呀
+{name}，Merry Christmas
+今夜是平安夜
+圣诞钟声敲响
+愿你平安喜乐
+愿你被温柔以待
+愿望挂满圣诞树
+礼物藏在袜子里
+平安夜记得吃苹果
+愿圣诞灯火温暖你
+愿你岁岁常欢愉
+愿你年年皆胜意
+雪落无声祝福有声
+把想念装进礼物盒
+圣诞树下的故事
+都写着你的名字
+愿你所求皆如愿
+所行化坦途
+愿你眼里有星辰
+身边有暖阳
+圣诞快乐
+我的好朋友
+愿这个冬天不太冷
+愿你被爱包围
+圣诞老人会记得你
+袜子要挂大一点哦
+平安喜乐万事顺遂
+冬日有暖阳
+圣诞有你在
+愿你圣诞快乐`
+      },
+      {
+        name: '俏皮圣诞',
+        content: `圣诞快乐鸭
+礼物收到手软
+红包收到手抖
+圣诞老人加班啦
+袜子不够大
+快乐装满屋
+今天不减肥
+蛋糕随便吃
+圣诞树都夸你可爱
+礼物多到抱不下
+麋鹿都要给你让路
+圣诞快乐么么哒
+今年愿望全部实现
+明年继续暴富暴美
+圣诞帽戴起来
+铃铛摇起来
+开心到飞起
+快乐加倍
+烦恼清零
+好运爆棚
+颜值爆表
+钱包鼓鼓
+平安夜快乐
+记得吃苹果呀
+圣诞快乐撒花
+你是最好的礼物
+今年也要开心呀
+明年也要一起过
+圣诞快乐冲冲冲
+圣诞限定小可爱`
+      }
+    ]
+  },
   birthday: {
     name: '生日祝福',
     icon: 'fa-birthday-cake',
@@ -705,7 +777,7 @@ export const TEMPLATES = {
   }
 };
 
-export function openTemplateModal(callback) {
+export function openTemplateModal(callback, options = {}) {
   const modal = document.createElement('div');
   modal.className = 'template-modal';
   modal.innerHTML = `
@@ -726,7 +798,10 @@ export function openTemplateModal(callback) {
   const categoriesContainer = document.getElementById('template-categories');
   const listContainer = document.getElementById('template-list');
 
-  Object.keys(TEMPLATES).forEach(key => {
+  // 「圣诞祝福」分类只在圣诞限定入口中展示；普通入口保持原有分类（圣诞分类在 TEMPLATES 中排第一，圣诞模式默认选中它）
+  const categoryKeys = Object.keys(TEMPLATES).filter(key => options.christmas || key !== 'christmas');
+
+  categoryKeys.forEach(key => {
     const catBtn = document.createElement('button');
     catBtn.className = 'template-category';
     catBtn.textContent = TEMPLATES[key].name;
@@ -756,7 +831,8 @@ export function openTemplateModal(callback) {
     });
   }
 
-  document.querySelector('.template-category').click();
+  const firstCategory = document.querySelector('.template-category');
+  if (firstCategory) firstCategory.click();
 
   document.getElementById('template-close').addEventListener('click', () => {
     modal.remove();

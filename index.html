@@ -11,7 +11,7 @@
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=20261205">
+  <link rel="stylesheet" href="css/style.css?v=20261225">
   
   <script>
     tailwind.config = {
@@ -38,6 +38,7 @@
 
 <body class="min-h-screen overflow-x-hidden">
   <div id="ambient-bg" class="ambient-bg"></div>
+  <canvas id="snow-canvas" aria-hidden="true"></canvas>
 
   <div id="image-carousel" class="fixed inset-0 z-10 opacity-30 pointer-events-none">
     <div class="carousel-container relative w-full h-full"></div>
@@ -93,6 +94,14 @@
             </span>
             <i class="fa fa-chevron-right home-btn-arrow"></i>
           </button>
+          <button id="btn-xmas" class="home-btn home-btn-xmas">
+            <span class="home-btn-icon"><i class="fa fa-tree"></i></span>
+            <span class="home-btn-text">
+              <strong>圣诞限定</strong>
+              <small>给朋友送一份圣诞祝福</small>
+            </span>
+            <i class="fa fa-chevron-right home-btn-arrow"></i>
+          </button>
         </div>
         <div class="home-footer">LoveCode · 把心意写成字，让字飘起来</div>
       </div>
@@ -108,7 +117,7 @@
       <div class="flex items-center gap-2">
         <img src="images/robot.gif" alt="LoveCode小助手" class="chat-header-avatar">
         <div class="chat-header-title">
-          <span class="font-medium">LoveCode 小助手</span>
+          <span class="font-medium">LoveCode 小助手<span id="chat-xmas-mark" class="xmas-inline hidden" aria-hidden="true"> 🎄</span></span>
           <span class="chat-header-status"><i class="fa fa-circle"></i> 在线</span>
         </div>
       </div>
@@ -117,11 +126,6 @@
 
     <div class="progress-track" id="progress-track">
       <div class="progress-fill" id="progress-fill"></div>
-    </div>
-
-    <div class="preview-strip" id="preview-strip">
-      <div class="preview-label"><i class="fa fa-eye"></i> 实时预览</div>
-      <div class="preview-float-box" id="preview-float-box"></div>
     </div>
 
     <div id="chat-messages" class="flex-1 overflow-y-auto">
@@ -154,13 +158,16 @@
   </div>
 
   <div id="play-area" class="fixed inset-0 z-30 hidden">
+    <canvas id="text-tree-canvas" aria-hidden="true"></canvas>
     <div id="float-container" class="fixed inset-0 z-30 pointer-events-none"></div>
+    <div class="play-xmas" aria-hidden="true">🎄 Merry Christmas</div>
     <div class="play-overlay" id="play-overlay">
       <div class="play-title" id="play-title"></div>
       <div class="play-controls" id="play-controls">
         <button class="play-ctrl" id="play-pause" title="暂停/继续" aria-label="暂停或继续"><i class="fa fa-pause"></i></button>
         <button class="play-ctrl" id="play-fullscreen" title="全屏" aria-label="全屏"><i class="fa fa-expand"></i></button>
         <button class="play-ctrl" id="play-music" title="音乐" aria-label="音乐开关"><i class="fa fa-music"></i></button>
+        <button class="play-ctrl play-ctrl-xmas" id="play-tree-toggle" title="把圣诞树散成星河" aria-label="把圣诞树散成星河"><i class="fa fa-tree"></i></button>
         <button class="play-ctrl" id="play-share" title="分享" aria-label="分享"><i class="fa fa-share-alt"></i></button>
         <button class="play-ctrl" id="play-exit" title="退出" aria-label="退出播放"><i class="fa fa-times"></i></button>
       </div>
@@ -212,6 +219,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261205"></script>
+  <script type="module" src="js/main.js?v=20261225"></script>
 </body>
 </html>

@@ -1,21 +1,22 @@
 # LoveCode - 动态祝福网页
 
-一款精美的动态祝福网页生成工具，可以创建带有漂浮文字动画的个性化祝福页面。
+用来做动态祝福页的小工具：挑几张照片、写几句想说的话，就能生成一个会飘字的祝福页面，再分享给朋友。
 
 ## 功能特点
 
-- **图片轮播背景** - 支持上传 1-5 张图片作为背景轮播
-- **实时预览** - 配置颜色、字体、动画时即时看到飘字效果，所见即所得
-- **多彩颜色主题** - 提供 6 种预设颜色 + 随机模式
+- **图片轮播背景** - 上传 1-5 张图片当背景，自动轮播
+- **多彩颜色主题** - 6 种预设颜色，也可以随机
+- **圣诞限定** - 首页「给朋友」下面有个「圣诞限定」入口。点进去才会出现飘雪、圣诞配色、圣诞模板和播放页角标，普通流程保持原样；生成的分享链接也会保留圣诞主题
+- **文字圣诞树** - 圣诞模式的播放页里，飘出来的祝福文字会慢慢飞到树的位置，从下往上堆成一棵会缓慢旋转的圣诞树。长成后点一下树会散成旋转的星河，再点一下重新聚起来
 - **四种字体风格** - 清新圆体 / 优雅宋体 / 现代黑体 / 手写楷体
 - **两种动画效果** - 飘升、飘落
-- **自定义密度和速度** - 可调整飘字的密度和速度
-- **播放控制条** - 暂停/继续、全屏、音乐开关、一键退出
-- **丰富的祝福语库** - 预置 200+ 条温馨祝福语
-- **配置摘要** - 创建完成后展示全部设置，一目了然
-- **一键分享** - 生成分享链接，好友即可查看
-- **响应式设计** - 完美支持移动端和桌面端
-- **背景音乐** - 本地 MP3，无需外链
+- **自定义密度和速度** - 可以调飘字的数量和快慢
+- **播放控制条** - 暂停/继续、全屏、音乐开关、退出播放
+- **丰富的祝福语库** - 内置 200 多条祝福语
+- **配置摘要** - 创建完会列出这次选的所有设置
+- **一键分享** - 生成链接，朋友点开就能看
+- **响应式设计** - 手机上也能正常用
+- **背景音乐** - 本地 MP3，不依赖外链
 
 ## 快速开始
 
@@ -26,8 +27,7 @@ git clone https://github.com/DuskGW/LoveCode.git
 cd LoveCode
 ```
 
-用 VS Code 的 Live Server 或任意静态服务器打开 `index.html` 即可看到界面。
-**分享功能需要 PHP 环境**，纯静态运行只能预览，无法保存/加载分享数据。
+直接用浏览器打开 `index.html` 只能看界面。保存和读取分享内容需要 PHP，下面两种方式任选一种。
 
 ### 本地完整测试（含分享）
 
@@ -36,6 +36,15 @@ php -S localhost:8000
 ```
 
 然后访问 `http://localhost:8000`。
+
+### 没有 PHP 的本地预览（Node 18+）
+
+项目里带了一个零依赖的 Node 服务器，接口和 `backend/*.php` 一样，数据也写在 `backend/storage/`：
+
+```bash
+node dev-server.mjs          # 默认 http://127.0.0.1:8000
+set PORT=8080 && node dev-server.mjs   # Windows 换端口
+```
 
 ## 部署到服务器
 
@@ -124,8 +133,7 @@ RedirectMatch 403 ^/backend/(storage|logs)/
 
 ### 4. 分享链接
 
-分享链接使用 `window.location.origin` 自动生成，**无需手动修改域名**。
-部署到任何域名都会正确生成当前站点的链接。
+分享链接的域名取自 `window.location.origin`，部署到哪个域名就生成哪个域名的链接，不用手动改。
 
 ### 5. Docker 部署（可选）
 
@@ -170,6 +178,7 @@ cd LoveCode
 ```
 LoveCode/
 ├── index.html              # 主页面
+├── dev-server.mjs          # 没有 PHP 时用的本地 Node 服务器
 ├── .gitignore              # git 忽略规则
 ├── .gitattributes          # 换行符统一规则
 ├── LICENSE                 # MIT 协议
@@ -187,6 +196,8 @@ LoveCode/
 │   ├── config.js           # 颜色/动画/后端配置
 │   ├── state.js            # 状态管理
 │   ├── animation.js        # 飘字与轮播动画
+│   ├── snow.js             # 圣诞限定飘雪
+│   ├── text-tree.js        # 文字圣诞树（聚树 / 散成星河）
 │   ├── api.js              # 后端请求
 │   ├── templates.js        # 祝福语模板
 │   ├── ui.js               # UI 组件
@@ -198,8 +209,9 @@ LoveCode/
     ├── save.php            # 保存配置
     ├── load.php            # 加载配置
     ├── stats.php           # 浏览量统计
-    ├── storage/            # 运行时数据（git 只保留 .gitkeep）
-    │   └── .gitkeep
+    ├── storage/            # 运行时数据（git 里只留 .gitkeep 和 .htaccess）
+    │   ├── .gitkeep
+    │   └── .htaccess
     └── logs/               # 运行时日志（自动创建）
 ```
 
@@ -207,11 +219,11 @@ LoveCode/
 
 - **前端框架**: Tailwind CSS（已本地化至 `js/vendor/tailwind.js`）
 - **图标 / HTTP**: FontAwesome、Axios（均已本地化，无 CDN 依赖）
-- **动画**: CSS Keyframes + JavaScript（飘升 / 飘落）+ 实时预览动画
+- **动画**: CSS Keyframes + JavaScript（飘升 / 飘落）
 - **后端**: PHP + JSON 文件存储
 - **图片处理**: Canvas API
 
-所有前端依赖均已随项目提供，**完全离线可用**。
+前端依赖都放在项目里，断网也能打开页面。
 
 ## 配置说明
 
@@ -227,6 +239,7 @@ export const COLORS = [
 ```
 
 > 修改 `color` 时，需同步修改 `css/style.css` 中对应的 `.pastel-pink` 等背景色，保持一致。
+> 4 种圣诞限定色单独定义在 `CHRISTMAS_COLORS`，通过 `getColorOptions(theme)` 仅在圣诞限定流程中合并展示。
 
 ### 动画配置
 
@@ -260,23 +273,29 @@ export const BACKEND_CONFIG = {
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/backend/save.php` | POST | 保存配置，返回分享 ID |
+| `/backend/save.php` | POST | 首次保存配置，返回分享 ID；ID 已存在时返回 `409`，禁止覆盖 |
 | `/backend/load.php?id={shareId}` | GET | 加载配置 |
-| `/backend/stats.php` | POST | 更新浏览量 |
+| `/backend/stats.php` | POST | 更新浏览量（每 IP 60 次/分钟） |
 
 ## 安全说明
 
-- 用户输入在渲染前经过 HTML 转义，避免 XSS 注入
-- 后端限流只信任 `REMOTE_ADDR`，不接受伪造的 IP 头
-- CORS 限制为同源白名单，不开放 `*`
-- 浏览量统计使用文件锁，避免并发丢数
+- 用户输入渲染前都会做 HTML 转义，防止 XSS
+- 后端限流只看 `REMOTE_ADDR`，不信任请求头里的 IP
+- 保存接口每 IP 每分钟 10 次，统计接口每分钟 60 次；计数用 `flock` 加锁，并发请求不会漏计，超过 1 小时的计数文件会自动清理
+- 分享 ID 只能首次创建（`fopen('x')` 原子写入），已存在的 ID 再提交会返回 `409`，别人拿到链接也改不了内容
+- 分享链接是 `?id=xxxxxx` 这样的 6 位随机 ID，撞号时前端会自动换一个重试
+- `backend/storage` 里放了 `.htaccess` 禁止直接访问；Nginx 需要照上面的配置加 `deny all`
+- CORS 只允许同源，没有开放 `*`
+- 浏览量统计用了文件锁，并发时不会丢数
 
 ## 浏览器兼容性
 
-- Chrome 80+
-- Firefox 75+
-- Safari 13+
-- Edge 80+
+- Chrome 99+
+- Edge 99+
+- Firefox 97+
+- Safari 15.4+
+
+样式已经不再用原生 CSS `@layer`，但页面还用到了 `inset`、flex `gap`、`100dvh` 这些较新的 CSS 特性，所以浏览器别太旧。
 
 ## 开源协议
 

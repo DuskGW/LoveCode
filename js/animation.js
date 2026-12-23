@@ -1,4 +1,4 @@
-import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES } from './config.js?v=20261205';
+import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getColorOptions } from './config.js?v=20261225';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;
@@ -48,11 +48,19 @@ export function startFloatAnimation(state) {
     : ['愿你被这个世界温柔以待'];
 
   const densityConfig = DENSITY_OPTIONS.find(d => d.value === state.density) || DENSITY_OPTIONS[1];
-  const batchSize = densityConfig.batchSize;
-  const batchInterval = densityConfig.interval;
+  const isXmas = state.theme === 'christmas';
+  // 圣诞限定：飘字少一些，把视觉主角让给慢慢长成的文字圣诞树
+  const xmasDensity = {
+    low: { batchSize: 1, interval: 1500 },
+    medium: { batchSize: 2, interval: 900 },
+    high: { batchSize: 4, interval: 520 }
+  }[state.density] || { batchSize: 2, interval: 900 };
+  const batchSize = isXmas ? xmasDensity.batchSize : densityConfig.batchSize;
+  const batchInterval = isXmas ? xmasDensity.interval : densityConfig.interval;
   const perFloatDelay = 100;
+  const initialCount = isXmas ? 6 : 10;
 
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < initialCount; i++) {
     const randomText = displayTexts[Math.floor(Math.random() * displayTexts.length)];
     createFloatText(randomText, state);
   }
@@ -83,7 +91,16 @@ function scheduleBatch(spawnFn, batchSize, batchInterval, perFloatDelay) {
 export function pauseFloatAnimation() {
   isPaused = true;
   const container = document.getElementById('float-container');
-  if (container) container.classList.add('paused');
+  if (container) {
+    container.classList.add('paused');
+    for (const el of container.children) {
+      if (el._removeTimer) {
+        clearTimeout(el._removeTimer);
+        el._removeTimer = null;
+        el._remaining = Math.max(1000, (el._removeAt || Date.now()) - Date.now());
+      }
+    }
+  }
   pendingTimers.forEach(t => clearTimeout(t));
   pendingTimers = [];
 }
@@ -91,7 +108,17 @@ export function pauseFloatAnimation() {
 export function resumeFloatAnimation() {
   isPaused = false;
   const container = document.getElementById('float-container');
-  if (container) container.classList.remove('paused');
+  if (container) {
+    container.classList.remove('paused');
+    for (const el of container.children) {
+      if (el._remaining) {
+        const remain = el._remaining;
+        el._remaining = null;
+        el._removeAt = Date.now() + remain;
+        scheduleFloatRemove(el, remain);
+      }
+    }
+  }
 }
 
 export function isFloatPaused() {
@@ -109,7 +136,7 @@ export function createFloatText(text, state, options = {}) {
   floatEl.classList.add(animationConfig.class);
 
   if (state.selectedColor === 'random') {
-    const colorOptions = COLORS.filter(c => c.value !== 'random');
+    const colorOptions = getColorOptions(state.theme).filter(c => c.value !== 'random');
     const randomColor = colorOptions[Math.floor(Math.random() * colorOptions.length)];
     floatEl.classList.add(randomColor.value);
   } else {
@@ -135,13 +162,17 @@ export function createFloatText(text, state, options = {}) {
 
   container.appendChild(floatEl);
 
-  setTimeout(() => {
-    if (floatEl.parentNode) {
-      floatEl.style.opacity = '0';
-      floatEl.style.transition = 'opacity 0.5s';
-      setTimeout(() => floatEl.remove(), 500);
-    }
-  }, duration * 1000);
+  floatEl._removeAt = Date.now() + duration * 1000;
+  scheduleFloatRemove(floatEl, duration * 1000);
+}
+
+function scheduleFloatRemove(floatEl, delay) {
+  floatEl._removeTimer = setTimeout(() => {
+    if (!floatEl.parentNode) return;
+    floatEl.style.opacity = '0';
+    floatEl.style.transition = 'opacity 0.5s';
+    setTimeout(() => floatEl.remove(), 500);
+  }, delay);
 }
 
 export function stopFloatAnimation() {
@@ -156,52 +187,6 @@ export function stopFloatAnimation() {
     clearInterval(window.carouselInterval);
     window.carouselInterval = null;
   }
-}
-
-let previewTimer = null;
-
-export function startPreviewAnimation() {
-  const previewBox = document.getElementById('preview-float-box');
-  if (!previewBox) return;
-
-  stopPreviewAnimation();
-  const state = {
-    selectedColor: stateManagerPreviewColor,
-    selectedAnimation: stateManagerPreviewAnim,
-    selectedFont: stateManagerPreviewFont,
-    duration: 2
-  };
-  const samples = ['愿你被温柔以待', '今天也要开心呀', '你值得被爱'];
-
-  const spawn = () => {
-    const text = samples[Math.floor(Math.random() * samples.length)];
-    createFloatText(text, state, { container: previewBox, duration: 3.5 });
-  };
-
-  for (let i = 0; i < 3; i++) {
-    setTimeout(() => spawn(), i * 600);
-  }
-  previewTimer = setInterval(spawn, 1400);
-}
-
-let stateManagerPreviewColor = 'random';
-let stateManagerPreviewAnim = 'float';
-let stateManagerPreviewFont = 'round';
-
-export function updatePreviewConfig(config) {
-  if (config.selectedColor !== undefined) stateManagerPreviewColor = config.selectedColor;
-  if (config.selectedAnimation !== undefined) stateManagerPreviewAnim = config.selectedAnimation;
-  if (config.selectedFont !== undefined) stateManagerPreviewFont = config.selectedFont;
-  startPreviewAnimation();
-}
-
-export function stopPreviewAnimation() {
-  if (previewTimer) {
-    clearInterval(previewTimer);
-    previewTimer = null;
-  }
-  const previewBox = document.getElementById('preview-float-box');
-  if (previewBox) previewBox.innerHTML = '';
 }
 
 export function createAutoPlayGuide(config = {}) {

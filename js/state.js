@@ -1,12 +1,21 @@
-import { DEFAULT_CONFIG } from './config.js?v=20261205';
+import { DEFAULT_CONFIG } from './config.js?v=20261225';
+
+function createDefaultState() {
+  return {
+    ...DEFAULT_CONFIG,
+    images: [...DEFAULT_CONFIG.images],
+    floatTexts: [...DEFAULT_CONFIG.floatTexts],
+    uploadedFileHashes: [...DEFAULT_CONFIG.uploadedFileHashes],
+    currentStep: 1,
+    shareId: '',
+    isSharedPlay: false,
+    isPlaying: false
+  };
+}
 
 export class StateManager {
   constructor() {
-    this.state = { ...DEFAULT_CONFIG };
-    this.state.currentStep = 1;
-    this.state.shareId = '';
-    this.state.isSharedPlay = false;
-    this.state.isPlaying = false;
+    this.state = createDefaultState();
     this.listeners = [];
   }
 
@@ -24,11 +33,7 @@ export class StateManager {
   }
 
   reset() {
-    this.state = { ...DEFAULT_CONFIG };
-    this.state.currentStep = 1;
-    this.state.shareId = '';
-    this.state.isSharedPlay = false;
-    this.state.isPlaying = false;
+    this.state = createDefaultState();
     this.notifyListeners();
   }
 

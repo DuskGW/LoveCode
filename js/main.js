@@ -1,9 +1,11 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=20261205';
-import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused, updatePreviewConfig, stopPreviewAnimation } from './animation.js?v=20261205';
-import { openTemplateModal } from './templates.js';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG } from './config.js?v=20261205';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=20261225';
+import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=20261225';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=20261225';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=20261225';
+import { initSnow } from './snow.js?v=20261225';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=20261225';
 import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js';
 
 let isMusicPlaying = false;
@@ -41,6 +43,7 @@ let currentChatStage = CHAT_STAGES.START;
 document.addEventListener('DOMContentLoaded', () => {
   tryCleanupOldStorage();
   setupGlobalErrorHandler();
+  applyTheme(stateManager.get('theme') || '');
   
   const urlParams = new URLSearchParams(window.location.search);
   const shareId = urlParams.get('id');
@@ -87,8 +90,24 @@ function tryCleanupOldStorage() {
   }
 }
 
+function isChristmasTheme() {
+  return stateManager.get('theme') === 'christmas';
+}
+
+// 圣诞主题只在「圣诞限定」入口（及由它生成并分享出去的链接）中启用
+function applyTheme(theme) {
+  const isXmas = theme === 'christmas';
+  document.body.classList.toggle('christmas-mode', isXmas);
+  const mark = document.getElementById('chat-xmas-mark');
+  if (mark) mark.classList.toggle('hidden', !isXmas);
+  if (isXmas) initSnow();
+  else stopTextTree();
+}
+
 function initEventListeners() {
   document.getElementById('btn-self').addEventListener('click', () => {
+    stateManager.set('theme', '');
+    applyTheme('');
     stateManager.set('isFriend', false);
     stateManager.set('friendName', '亲爱的');
     openChatPanel();
@@ -97,10 +116,22 @@ function initEventListeners() {
   });
 
   document.getElementById('btn-friend').addEventListener('click', () => {
+    stateManager.set('theme', '');
+    applyTheme('');
     stateManager.set('isFriend', true);
     openChatPanel();
     currentChatStage = CHAT_STAGES.NAME;
     showBotMessage('好的！那请问你朋友的名字是什么呢？', CHAT_STAGES.NAME);
+  });
+
+  document.getElementById('btn-xmas').addEventListener('click', () => {
+    stateManager.set('theme', 'christmas');
+    stateManager.set('isFriend', true);
+    stateManager.set('selectedColor', 'xmas-red');
+    applyTheme('christmas');
+    openChatPanel();
+    currentChatStage = CHAT_STAGES.NAME;
+    showBotMessage('🎄 Merry Christmas！这是圣诞限定入口，给重要的人送上一份特别的圣诞祝福吧~ 先告诉我，这份祝福要送给谁呢？', CHAT_STAGES.NAME);
   });
 
   document.getElementById('chat-back').addEventListener('click', closeChatPanel);
@@ -117,6 +148,18 @@ function initEventListeners() {
   document.getElementById('play-pause').addEventListener('click', togglePlayPause);
   document.getElementById('play-fullscreen').addEventListener('click', toggleFullscreen);
   document.getElementById('play-music').addEventListener('click', toggleBackgroundMusic);
+  const treeToggleBtn = document.getElementById('play-tree-toggle');
+  if (treeToggleBtn) {
+    treeToggleBtn.addEventListener('click', () => toggleTextTree());
+  }
+  const playAreaEl = document.getElementById('play-area');
+  if (playAreaEl) {
+    playAreaEl.addEventListener('click', (e) => {
+      if (!isChristmasTheme() || !stateManager.get('isPlaying')) return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (hitTestTextTree(e.clientX, e.clientY)) toggleTextTree();
+    });
+  }
   document.getElementById('play-share').addEventListener('click', () => {
     showLoading(true);
     generateShareLink().finally(() => {
@@ -138,7 +181,9 @@ function initEventListeners() {
   });
   document.getElementById('play-exit').addEventListener('click', () => {
     stopPlay();
+    document.getElementById('control-panel').classList.add('hidden');
     document.getElementById('result-panel').classList.remove('hidden');
+    renderResultSummary();
   });
   document.getElementById('generate-share').addEventListener('click', () => {
     showLoading(true);
@@ -197,16 +242,14 @@ function openChatPanel() {
   document.getElementById('chat-panel').classList.remove('hidden');
   document.getElementById('chat-input').value = '';
   updateStageIndicator(currentChatStage);
-  updatePreviewConfig({
-    selectedColor: stateManager.get('selectedColor'),
-    selectedAnimation: stateManager.get('selectedAnimation'),
-    selectedFont: stateManager.get('selectedFont')
-  });
+  const welcomeText = isChristmasTheme()
+    ? '嗨~ 我是你的LoveCode小助手，圣诞快乐呀 🎄 让我来帮你创建一份特别的圣诞祝福吧！'
+    : '嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！';
   document.getElementById('chat-messages').innerHTML = `
     <div class="chat-message bot">
       <img src="images/robot.gif" alt="LoveCode小助手" class="message-avatar bot">
       <div class="message-content">
-        <p>嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！</p>
+        <p>${welcomeText}</p>
       </div>
     </div>
   `;
@@ -216,7 +259,8 @@ function openChatPanel() {
 function closeChatPanel() {
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
-  stopPreviewAnimation();
+  stateManager.set('theme', '');
+  applyTheme('');
   currentChatStage = CHAT_STAGES.START;
 }
 
@@ -406,14 +450,14 @@ function renderImagePreview() {
 }
 
 window.deleteImage = function(index) {
-  const images = stateManager.get('images');
-  const fileHashes = stateManager.get('uploadedFileHashes') || [];
+  const images = [...stateManager.get('images')];
+  const fileHashes = [...(stateManager.get('uploadedFileHashes') || [])];
   
   images.splice(index, 1);
   fileHashes.splice(index, 1);
   
-  stateManager.set('images', [...images]);
-  stateManager.set('uploadedFileHashes', [...fileHashes]);
+  stateManager.set('images', images);
+  stateManager.set('uploadedFileHashes', fileHashes);
   
   renderImagePreview();
   showToast('图片已删除', 'success');
@@ -445,7 +489,7 @@ async function handleChatImageUpload(files) {
 
         const fileHash = await calculateFileHash(file);
         
-        if (existingFileHashes.includes(fileHash)) {
+        if (newFileHashes.includes(fileHash)) {
           showToast(`"${file.name}" 已上传过，请勿重复上传`, 'warning');
           continue;
         }
@@ -521,19 +565,23 @@ function simpleHash(arrayBuffer) {
 
 function showColorOptions() {
   const choicesContainer = document.getElementById('chat-choices');
+  const isXmas = isChristmasTheme();
+  const colorOptions = getColorOptions(stateManager.get('theme'));
+  const selectedColor = stateManager.get('selectedColor');
+  const promptText = isXmas ? '🎄 选个圣诞色作为漂浮气泡背景色吧~' : '🎨 选个颜色作为漂浮气泡背景色吧~';
   
   choicesContainer.innerHTML = `
     <div class="w-full">
-      <p class="text-sm text-gray-500 mb-4">🎨 选个颜色作为漂浮气泡背景色吧~</p>
+      <p class="text-sm text-gray-500 mb-4">${promptText}</p>
       <div class="chat-color-options-grid">
-        ${COLORS.map(color => `
+        ${colorOptions.map(color => `
           <div 
             class="chat-color-item" 
             data-color="${color.value}"
             onclick="selectColor('${color.value}')"
           >
             <div 
-              class="chat-color-circle ${color.value === 'random' ? 'selected' : ''}" 
+              class="chat-color-circle ${color.value === selectedColor ? 'selected' : ''}" 
               style="${color.value === 'random' ? `background: ${color.color}` : `background-color: ${color.color}`}"
             >
               ${color.value === 'random' ? '<i class="fa fa-random text-white text-xs"></i>' : ''}
@@ -554,8 +602,7 @@ window.selectColor = function(color) {
     colorItem.querySelector('.chat-color-circle').classList.add('selected');
   }
   
-  showUserMessage(COLORS.find(c => c.value === color)?.name || '随机');
-  updatePreviewConfig({ selectedColor: color });
+  showUserMessage(getColorOptions(stateManager.get('theme')).find(c => c.value === color)?.name || '随机');
   showBotMessage('颜色选好啦！接下来选择飘字的字体风格~', CHAT_STAGES.FONT);
 };
 
@@ -564,7 +611,7 @@ function showFontOptions() {
 
   choicesContainer.innerHTML = `
     <div class="w-full">
-      <p class="text-sm text-gray-500 mb-3">✒️ 选一种喜欢的字体风格（上方预览可实时查看）</p>
+      <p class="text-sm text-gray-500 mb-3">✒️ 选一种喜欢的字体风格</p>
       <div class="font-options">
         ${FONT_STYLES.map(font => `
           <div
@@ -587,7 +634,6 @@ window.selectFont = function(font) {
   document.querySelector(`[data-font="${font}"]`)?.classList.add('selected');
 
   showUserMessage(FONT_STYLES.find(f => f.value === font)?.name || '清新圆体');
-  updatePreviewConfig({ selectedFont: font });
   showBotMessage('字体真好看！接下来选择飘字的动画效果~', CHAT_STAGES.ANIMATION);
 };
 
@@ -626,7 +672,6 @@ window.selectAnimation = function(animation) {
   document.querySelector(`[data-animation="${animation}"]`)?.classList.add('selected');
 
   showUserMessage(ANIMATIONS.find(a => a.value === animation)?.name || '飘升');
-  updatePreviewConfig({ selectedAnimation: animation });
   showBotMessage('动画效果很棒！接下来选择飘字的密度~', CHAT_STAGES.DENSITY);
 };
 
@@ -715,16 +760,13 @@ window.confirmSpeed = function() {
 
 function showTextsInput() {
   const choicesContainer = document.getElementById('chat-choices');
-  const name = stateManager.get('friendName');
-  
-  choicesContainer.innerHTML = `
-    <div class="w-full">
-      <p class="text-sm text-gray-500 mb-2">输入飘字内容（每行一条，已放 10 条常用语，可点下方按钮换整套模板）</p>
-      <textarea 
-        id="chat-texts" 
-        class="chat-textarea"
-        placeholder="每行一条祝福内容，名字会自动添加在前面"
-      >记得好好吃饭哦
+  const isXmas = isChristmasTheme();
+  const hintText = isXmas
+    ? '已为你套用「温馨圣诞」模板，可直接修改，或点下方按钮切换其他圣诞模板 🎄'
+    : '输入飘字内容（每行一条，已放 10 条常用语，可点下方按钮换整套模板）';
+  const defaultTexts = isXmas
+    ? TEMPLATES.christmas.items[0].content
+    : `记得好好吃饭哦
 早点休息喔
 别熬夜啦
 要注意身体
@@ -733,9 +775,19 @@ function showTextsInput() {
 我一直都在你身边
 我想你了
 今天也要好好爱自己
-你值得被爱</textarea>
+你值得被爱`;
+  const templateBtnText = isXmas ? '🎄 切换圣诞模板' : '📖 选择其他模板';
+
+  choicesContainer.innerHTML = `
+    <div class="w-full">
+      <p class="text-sm text-gray-500 mb-2">${hintText}</p>
+      <textarea 
+        id="chat-texts" 
+        class="chat-textarea"
+        placeholder="每行一条祝福内容，名字会自动添加在前面"
+      >${escapeHtml(defaultTexts)}</textarea>
       <div class="flex justify-center mt-3">
-        <button class="chat-choice template-btn" onclick="openTemplate()">📖 选择其他模板</button>
+        <button class="chat-choice template-btn" onclick="openTemplate()">${templateBtnText}</button>
       </div>
       <button class="chat-choice mt-2 w-full" onclick="confirmTexts()">确认内容</button>
     </div>
@@ -746,7 +798,7 @@ window.openTemplate = function() {
   const textarea = document.getElementById('chat-texts');
   openTemplateModal((content) => {
     textarea.value = content;
-  });
+  }, { christmas: isChristmasTheme() });
 };
 
 window.confirmTexts = function() {
@@ -775,14 +827,13 @@ window.confirmTexts = function() {
 window.goToResult = function() {
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.remove('hidden');
-  stopPreviewAnimation();
   renderResultSummary();
 };
 
 function renderResultSummary() {
   const box = document.getElementById('result-summary');
   if (!box) return;
-  const color = COLORS.find(c => c.value === stateManager.get('selectedColor'));
+  const color = getColorOptions(stateManager.get('theme')).find(c => c.value === stateManager.get('selectedColor'));
   const font = FONT_STYLES.find(f => f.value === stateManager.get('selectedFont'));
   const anim = ANIMATIONS.find(a => a.value === stateManager.get('selectedAnimation'));
   const density = DENSITY_OPTIONS.find(d => d.value === stateManager.get('density'));
@@ -793,7 +844,7 @@ function renderResultSummary() {
     { icon: 'fa-picture-o', label: '背景照片', value: `${stateManager.get('images').length} 张` },
     { icon: 'fa-paint-brush', label: '主题色', value: color?.name || '随机' },
     { icon: 'fa-font', label: '字体', value: font?.name || '清新圆体' },
-    { icon: 'fa-sparkles', label: '动画', value: anim?.name || '飘升' },
+    { icon: 'fa-magic', label: '动画', value: anim?.name || '飘升' },
     { icon: 'fa-comments', label: '祝福语', value: `${count} 条` }
   ];
 
@@ -878,12 +929,12 @@ function toggleBackgroundMusic() {
 
 function startPlay() {
   stateManager.set('isPlaying', true);
+  applyTheme(stateManager.get('theme'));
   const playArea = document.getElementById('play-area');
   playArea.classList.remove('hidden');
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.add('hidden');
   document.getElementById('action-container').classList.add('hidden');
-  stopPreviewAnimation();
 
   const title = document.getElementById('play-title');
   if (title) {
@@ -898,12 +949,21 @@ function startPlay() {
     toggleBackgroundMusic();
   }
 
-  if (stateManager.get('isSharedPlay')) {
-    createAutoPlayGuide(stateManager.getAll()).then(() => {
-      startFloatAnimation(stateManager.getAll());
-    });
-  } else {
+  const startExperience = () => {
     startFloatAnimation(stateManager.getAll());
+    if (stateManager.get('theme') === 'christmas') {
+      startTextTree(stateManager.getAll(), {
+        onComplete: () => showToast('祝福已长成圣诞树，点树或树按钮可散成星河', 'success')
+      });
+    } else {
+      stopTextTree();
+    }
+  };
+
+  if (stateManager.get('isSharedPlay')) {
+    createAutoPlayGuide(stateManager.getAll()).then(startExperience);
+  } else {
+    startExperience();
   }
 }
 
@@ -914,6 +974,7 @@ function stopPlay() {
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
   stopFloatAnimation();
+  stopTextTree();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 
@@ -921,10 +982,12 @@ function togglePlayPause() {
   if (!stateManager.get('isPlaying')) return;
   if (isFloatPaused()) {
     resumeFloatAnimation();
+    resumeTextTree();
     updatePlayPauseUI(false);
     showToast('已继续播放', 'info');
   } else {
     pauseFloatAnimation();
+    pauseTextTree();
     updatePlayPauseUI(true);
     showToast('已暂停播放', 'info');
   }
@@ -962,8 +1025,9 @@ function toggleFullscreen() {
 
 function restart() {
   stateManager.reset();
+  stopTextTree();
+  applyTheme('');
   clearLocalBackup();
-  stopPreviewAnimation();
   stopFloatAnimation();
 
   document.getElementById('chat-panel').classList.add('hidden');
@@ -1105,7 +1169,6 @@ async function generateShareLink() {
 
     const shareUrl = new URL(`${window.location.origin}${window.location.pathname}`);
     shareUrl.searchParams.set('id', shareId);
-    shareUrl.searchParams.set('t', Date.now().toString().substr(0, 10));
 
     shareLinkEl.value = shareUrl.toString();
     showToast('分享链接已生成', 'success');
