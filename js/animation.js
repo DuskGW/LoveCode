@@ -1,4 +1,4 @@
-import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getColorOptions } from './config.js?v=2026122403';
+import { ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122405';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;
@@ -150,13 +150,23 @@ export function createFloatText(text, state, options = {}) {
   const animationConfig = ANIMATIONS.find(a => a.value === state.selectedAnimation) || ANIMATIONS[0];
   floatEl.classList.add(animationConfig.class);
 
-  if (state.selectedColor === 'random') {
-    const colorOptions = getColorOptions(state.theme).filter(c => c.value !== 'random');
-    const randomColor = colorOptions[Math.floor(Math.random() * colorOptions.length)];
-    floatEl.classList.add(randomColor.value);
-  } else {
-    floatEl.classList.add(state.selectedColor);
+  const bubbleStyle = getBubbleStyle(state.bubbleStyle);
+  floatEl.classList.add(`bubble-${bubbleStyle.value}`);
+
+  const palette = getBubblePalette(state.theme);
+  let colorConfig = null;
+  if (state.selectedColor && state.selectedColor !== 'random') {
+    colorConfig = palette.find(c => c.value === state.selectedColor) || null;
   }
+  if (!colorConfig) {
+    colorConfig = palette[Math.floor(Math.random() * palette.length)] || { color: '#FFB7C5' };
+  }
+  floatEl.classList.add(colorConfig.value);
+  const colorVars = getBubbleColorVars(colorConfig);
+  floatEl.style.setProperty('--bubble-color', colorVars.color);
+  floatEl.style.setProperty('--bubble-rgb', colorVars.rgb);
+  floatEl.style.setProperty('--bubble-accent-rgb', colorVars.accentRgb);
+  floatEl.style.setProperty('--bubble-ink', colorVars.ink);
 
   const fontConfig = FONT_STYLES.find(f => f.value === state.selectedFont) || FONT_STYLES[0];
   floatEl.classList.add(fontConfig.className);

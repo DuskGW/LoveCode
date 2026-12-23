@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122404';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122404';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122404';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122404';
-import { initSnow } from './snow.js?v=2026122404';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122404';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122404';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122405';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122405';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122405';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122405';
+import { initSnow } from './snow.js?v=2026122405';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122405';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122405';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -37,7 +37,7 @@ const STAGE_INFO = {
   name:      { step: 1, label: '称呼' },
   image:     { step: 2, label: '背景' },
   music:     { step: 3, label: '音乐' },
-  color:     { step: 4, label: '颜色' },
+  bubble:    { step: 4, label: '气泡' },
   font:      { step: 5, label: '字体' },
   animation: { step: 6, label: '动效' },
   density:   { step: 7, label: '密度' },
@@ -51,7 +51,7 @@ const CHAT_STAGES = {
   NAME: 'name',
   IMAGE: 'image',
   MUSIC: 'music',
-  COLOR: 'color',
+  BUBBLE: 'bubble',
   FONT: 'font',
   ANIMATION: 'animation',
   DENSITY: 'density',
@@ -132,6 +132,7 @@ function initEventListeners() {
     applyTheme('');
     stateManager.set('isFriend', false);
     stateManager.set('friendName', '亲爱的');
+    stateManager.set('selectedColor', 'random');
     openChatPanel();
     currentChatStage = CHAT_STAGES.IMAGE;
     showBotMessage('好的！接下来请上传背景图片，可以选择1-5张哦~', CHAT_STAGES.IMAGE);
@@ -141,6 +142,7 @@ function initEventListeners() {
     stateManager.set('theme', '');
     applyTheme('');
     stateManager.set('isFriend', true);
+    stateManager.set('selectedColor', 'random');
     openChatPanel();
     currentChatStage = CHAT_STAGES.NAME;
     showBotMessage('好的！那请问你朋友的名字是什么呢？', CHAT_STAGES.NAME);
@@ -149,7 +151,7 @@ function initEventListeners() {
   document.getElementById('btn-xmas').addEventListener('click', () => {
     stateManager.set('theme', 'christmas');
     stateManager.set('isFriend', true);
-    stateManager.set('selectedColor', 'xmas-red');
+    stateManager.set('selectedColor', 'random');
     applyTheme('christmas');
     openChatPanel();
     currentChatStage = CHAT_STAGES.NAME;
@@ -366,8 +368,8 @@ function showStageOptions(stage) {
       showMusicOptions();
       break;
 
-    case CHAT_STAGES.COLOR:
-      showColorOptions();
+    case CHAT_STAGES.BUBBLE:
+      showBubbleStyleOptions();
       break;
 
     case CHAT_STAGES.FONT:
@@ -1004,7 +1006,7 @@ function confirmMusicSelection() {
   stateManager.set('music', music);
 
   showUserMessage(`选择音乐：《${music.name}》${music.artist ? ` - ${music.artist}` : ''}（${formatMusicTime(music.start)} - ${formatMusicTime(music.end)}）`);
-  showBotMessage('音乐选好啦！接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
+  showBotMessage('音乐选好啦！接下来选一种飘字的气泡样式吧~', CHAT_STAGES.BUBBLE);
 }
 
 function skipMusicSelection() {
@@ -1014,50 +1016,60 @@ function skipMusicSelection() {
   stateManager.set('music', null);
   updateMusicUI(false);
   showUserMessage('这次不加背景音乐');
-  showBotMessage('好呀，那就不放音乐，接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
+  showBotMessage('好呀，那就不放音乐，接下来选一种飘字的气泡样式吧~', CHAT_STAGES.BUBBLE);
 }
 
-function showColorOptions() {
+function showBubbleStyleOptions() {
   const choicesContainer = document.getElementById('chat-choices');
   const isXmas = isChristmasTheme();
-  const colorOptions = getColorOptions(stateManager.get('theme'));
-  const selectedColor = stateManager.get('selectedColor');
-  const promptText = isXmas ? '🎄 选个圣诞色作为漂浮气泡背景色吧~' : '🎨 选个颜色作为漂浮气泡背景色吧~';
-  
+  const currentStyle = getBubbleStyle(stateManager.get('bubbleStyle'));
+  const palette = getBubblePalette(stateManager.get('theme'));
+  const sampleText = '想你啦';
+
+  const cards = BUBBLE_STYLES.map(style => {
+    const sampleColor = palette[Math.floor(Math.random() * palette.length)] || { color: '#FFB7C5' };
+    const vars = getBubbleColorVars(sampleColor);
+    return `
+      <button
+        type="button"
+        class="bubble-style-card ${style.value === currentStyle.value ? 'selected' : ''}"
+        data-bubble-style="${style.value}"
+        onclick="selectBubbleStyle('${style.value}')"
+      >
+        <span class="bubble-style-preview">
+          <span class="bubble-sample bubble-sample-${style.value}" style="--bubble-color: ${vars.color}; --bubble-rgb: ${vars.rgb}; --bubble-accent-rgb: ${vars.accentRgb}; --bubble-ink: ${vars.ink};">${sampleText}</span>
+        </span>
+        <span class="bubble-style-meta">
+          <span class="bubble-style-name">${style.name}</span>
+          <span class="bubble-style-desc">${style.desc}</span>
+        </span>
+        <i class="fa fa-check bubble-style-check" aria-hidden="true"></i>
+      </button>
+    `;
+  }).join('');
+
+  const promptText = isXmas
+    ? '🎄 选一种气泡样式，颜色会自动从全部颜色里随机'
+    : '✨ 选一种气泡样式，颜色会自动随机';
+
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
       <p class="chat-option-hint">${promptText}</p>
-      <div class="chat-color-options-grid">
-        ${colorOptions.map(color => `
-          <div 
-            class="chat-color-item" 
-            data-color="${color.value}"
-            onclick="selectColor('${color.value}')"
-          >
-            <div 
-              class="chat-color-circle ${color.value === selectedColor ? 'selected' : ''}" 
-              style="${color.value === 'random' ? `background: ${color.color}` : `background-color: ${color.color}`}"
-            >
-              ${color.value === 'random' ? '<i class="fa fa-random text-white text-xs"></i>' : ''}
-            </div>
-            <span class="chat-color-name">${color.name}</span>
-          </div>
-        `).join('')}
-      </div>
+      <div class="bubble-style-options">${cards}</div>
     </div>
   `;
 }
 
-window.selectColor = function(color) {
-  stateManager.set('selectedColor', color);
-  document.querySelectorAll('.chat-color-circle').forEach(el => el.classList.remove('selected'));
-  const colorItem = document.querySelector(`[data-color="${color}"]`);
-  if (colorItem) {
-    colorItem.querySelector('.chat-color-circle').classList.add('selected');
-  }
-  
-  showUserMessage(getColorOptions(stateManager.get('theme')).find(c => c.value === color)?.name || '随机');
-  showBotMessage('颜色选好啦！接下来选择飘字的字体风格~', CHAT_STAGES.FONT);
+window.selectBubbleStyle = function(styleValue) {
+  const style = getBubbleStyle(styleValue);
+  stateManager.set('bubbleStyle', style.value);
+  stateManager.set('selectedColor', 'random');
+  document.querySelectorAll('.bubble-style-card').forEach(el => {
+    el.classList.toggle('selected', el.dataset.bubbleStyle === style.value);
+  });
+
+  showUserMessage(`气泡样式：${style.name}`);
+  showBotMessage('气泡选好啦！颜色会自动随机～接下来选择飘字的字体风格~', CHAT_STAGES.FONT);
 };
 
 function showFontOptions() {
@@ -1288,7 +1300,7 @@ window.goToResult = function() {
 function renderResultSummary() {
   const box = document.getElementById('result-summary');
   if (!box) return;
-  const color = getColorOptions(stateManager.get('theme')).find(c => c.value === stateManager.get('selectedColor'));
+  const bubbleStyle = getBubbleStyle(stateManager.get('bubbleStyle'));
   const font = FONT_STYLES.find(f => f.value === stateManager.get('selectedFont'));
   const anim = ANIMATIONS.find(a => a.value === stateManager.get('selectedAnimation'));
   const density = DENSITY_OPTIONS.find(d => d.value === stateManager.get('density'));
@@ -1302,7 +1314,7 @@ function renderResultSummary() {
     { icon: 'fa-heart', label: '祝福对象', value: stateManager.get('friendName') || '亲爱的' },
     { icon: 'fa-picture-o', label: '背景照片', value: `${stateManager.get('images').length} 张` },
     { icon: 'fa-music', label: '背景音乐', value: musicValue },
-    { icon: 'fa-paint-brush', label: '主题色', value: color?.name || '随机' },
+    { icon: 'fa-comment-o', label: '气泡样式', value: bubbleStyle.name },
     { icon: 'fa-font', label: '字体', value: font?.name || '清新圆体' },
     { icon: 'fa-magic', label: '动画', value: anim?.name || '飘升' },
     { icon: 'fa-comments', label: '祝福语', value: `${count} 条` }

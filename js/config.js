@@ -10,6 +10,7 @@ export const DEFAULT_CONFIG = {
   friendName: '亲爱的',
   images: [],
   selectedColor: 'random',
+  bubbleStyle: 'classic',
   selectedFont: 'round',
   selectedAnimation: 'float',
   duration: 4,
@@ -19,6 +20,14 @@ export const DEFAULT_CONFIG = {
   theme: '',
   music: null
 };
+
+export const BUBBLE_STYLES = [
+  { name: '经典气泡', value: 'classic', desc: '纯色圆润胶囊，轻快直接' },
+  { name: '信笺磨砂', value: 'letter', desc: '暖白磨砂纸笺，信纸细线' },
+  { name: '水光果冻', value: 'jelly', desc: '透亮渐变高光，水润立体' },
+  { name: '玻璃星河', value: 'starlit', desc: '暗色磨砂玻璃，微光星芒' },
+  { name: '手账纸签', value: 'memo', desc: '便签纸配和纸胶带，手账感' }
+];
 
 export const COLORS = [
   { name: '樱花粉', value: 'pastel-pink', color: '#FFB7C5' },
@@ -43,6 +52,41 @@ export function getColorOptions(theme) {
     return [...CHRISTMAS_COLORS, ...COLORS];
   }
   return [...COLORS];
+}
+
+export function getBubblePalette(theme) {
+  return getColorOptions(theme).filter(c => c.value !== 'random');
+}
+
+export function getBubbleStyle(value) {
+  return BUBBLE_STYLES.find(style => style.value === value) || BUBBLE_STYLES[0];
+}
+
+export function hexToRgb(hex) {
+  let value = String(hex || '').trim().replace('#', '');
+  if (value.length === 3) value = value.split('').map(ch => ch + ch).join('');
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return [255, 183, 197];
+  return [
+    parseInt(value.slice(0, 2), 16),
+    parseInt(value.slice(2, 4), 16),
+    parseInt(value.slice(4, 6), 16)
+  ];
+}
+
+export function getBubbleColorVars(colorOrHex) {
+  const hex = typeof colorOrHex === 'string'
+    ? colorOrHex
+    : (colorOrHex && colorOrHex.color) || '#FFB7C5';
+  const rgb = hexToRgb(hex);
+  const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  const factor = lum > 0.72 ? [0.72, 0.68, 0.62] : [1, 1, 1];
+  const accent = rgb.map((v, i) => Math.round(v * factor[i]));
+  return {
+    color: `rgb(${rgb.join(', ')})`,
+    rgb: rgb.join(', '),
+    accentRgb: accent.join(', '),
+    ink: lum < 0.55 ? '#FFF8EC' : '#3E2C39'
+  };
 }
 
 export const ANIMATIONS = [

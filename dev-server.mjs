@@ -108,6 +108,7 @@ function sanitizeConfig(input) {
     friendName: str(inConfig.friendName, '亲爱的'),
     images: [],
     selectedColor: str(inConfig.selectedColor, 'random'),
+    bubbleStyle: ['classic', 'letter', 'jelly', 'starlit', 'memo'].includes(inConfig.bubbleStyle) ? inConfig.bubbleStyle : 'classic',
     selectedFont: str(inConfig.selectedFont, 'round'),
     selectedAnimation: str(inConfig.selectedAnimation, 'float'),
     duration: Number.isFinite(Number(inConfig.duration)) ? Number(inConfig.duration) : 4,

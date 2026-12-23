@@ -5,7 +5,7 @@
 ## 功能特点
 
 - **图片轮播背景** - 上传 1-5 张图片当背景，自动轮播
-- **多彩颜色主题** - 6 种预设颜色，也可以随机
+- **气泡样式** - 经典气泡 / 信笺磨砂 / 水光果冻 / 玻璃星河 / 手账纸签 5 种飘字气泡，颜色自动从色板里随机
 - **圣诞限定** - 首页「给朋友」下面有个「圣诞限定」入口。点进去才会出现飘雪、圣诞配色、圣诞模板和播放页角标，普通流程保持原样；生成的分享链接也会保留圣诞主题
 - **文字圣诞树** - 圣诞模式的播放页里，飘出来的祝福文字会慢慢飞到树的位置，从下往上堆成一棵会缓慢旋转的圣诞树。长成后点一下树会散成旋转的星河，再点一下重新聚起来
 - **四种字体风格** - 清新圆体 / 优雅宋体 / 现代黑体 / 手写楷体
@@ -226,9 +226,9 @@ LoveCode/
 
 ## 配置说明
 
-### 颜色配置
+### 颜色与气泡配置
 
-在 `js/config.js` 中修改颜色主题：
+在 `js/config.js` 中修改随机色板：
 
 ```javascript
 export const COLORS = [
@@ -237,8 +237,23 @@ export const COLORS = [
 ];
 ```
 
-> 修改 `color` 时，需同步修改 `css/style.css` 中对应的 `.pastel-pink` 等背景色，保持一致。
-> 4 种圣诞限定色单独定义在 `CHRISTMAS_COLORS`，通过 `getColorOptions(theme)` 仅在圣诞限定流程中合并展示。
+> 生成页面时颜色不再手动选择，每次飘字都会从 `getBubblePalette(theme)` 里随机取色，文字和装饰色由 `getBubbleColorVars()` 按底色亮度自动配好。
+> 4 种圣诞限定色单独定义在 `CHRISTMAS_COLORS`，仅在圣诞限定流程中进入随机色板。
+
+气泡样式定义在 `BUBBLE_STYLES`：
+
+```javascript
+export const BUBBLE_STYLES = [
+  { name: '经典气泡', value: 'classic', desc: '纯色圆润胶囊，轻快直接' },
+  { name: '信笺磨砂', value: 'letter', desc: '暖白磨砂纸笺，信纸细线' },
+  { name: '水光果冻', value: 'jelly', desc: '透亮渐变高光，水润立体' },
+  { name: '玻璃星河', value: 'starlit', desc: '暗色磨砂玻璃，微光星芒' },
+  { name: '手账纸签', value: 'memo', desc: '便签纸配和纸胶带，手账感' }
+];
+```
+
+> 样式对应的外观在 `css/style.css` 的 `.bubble-classic` / `.bubble-letter` / `.bubble-jelly` / `.bubble-starlit` / `.bubble-memo` 中。新增样式时同步加上 `js/api.js` 和 `backend/save.php` 的白名单。
+> 旧分享链接里没有 `bubbleStyle` 时按 `classic` 显示。
 
 ### 动画配置
 

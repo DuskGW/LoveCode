@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122403';
+import { BACKEND_CONFIG } from './config.js?v=2026122405';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -30,6 +30,11 @@ export async function requestWithRetry(url, options, retryCount = 0) {
 }
 
 const SHARE_ID_LENGTH = 6;
+const BUBBLE_STYLE_VALUES = ['classic', 'letter', 'jelly', 'starlit', 'memo'];
+
+function sanitizeBubbleStyle(value) {
+  return BUBBLE_STYLE_VALUES.includes(value) ? value : 'classic';
+}
 
 function generateShareId(length = SHARE_ID_LENGTH) {
   const chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -137,7 +142,8 @@ export async function saveConfigToBackend(state) {
     images: (Array.isArray(state.images) ? state.images : []).map(img => {
       return String(img).replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
     }),
-    selectedColor: state.selectedColor,
+    selectedColor: 'random',
+    bubbleStyle: sanitizeBubbleStyle(state.bubbleStyle),
     selectedFont: state.selectedFont || 'round',
     selectedAnimation: state.selectedAnimation || 'float',
     duration: state.duration,
@@ -232,6 +238,7 @@ export async function loadConfigFromBackend(shareId) {
       friendName: typeof raw.friendName === 'string' && raw.friendName ? raw.friendName : '亲爱的',
       images,
       selectedColor: typeof raw.selectedColor === 'string' ? raw.selectedColor : 'random',
+      bubbleStyle: sanitizeBubbleStyle(raw.bubbleStyle),
       selectedFont: typeof raw.selectedFont === 'string' && raw.selectedFont ? raw.selectedFont : 'round',
       selectedAnimation: typeof raw.selectedAnimation === 'string' ? raw.selectedAnimation : 'float',
       duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : 4,

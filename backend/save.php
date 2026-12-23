@@ -200,6 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'friendName' => (isset($in['friendName']) && is_string($in['friendName'])) ? $in['friendName'] : '亲爱的',
         'images' => [],
         'selectedColor' => (isset($in['selectedColor']) && is_string($in['selectedColor'])) ? $in['selectedColor'] : 'random',
+        'bubbleStyle' => 'classic',
         'selectedFont' => (isset($in['selectedFont']) && is_string($in['selectedFont'])) ? $in['selectedFont'] : 'round',
         'selectedAnimation' => (isset($in['selectedAnimation']) && is_string($in['selectedAnimation'])) ? $in['selectedAnimation'] : 'float',
         'duration' => (isset($in['duration']) && is_numeric($in['duration'])) ? (int)$in['duration'] : 4,
@@ -208,6 +209,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'theme' => (isset($in['theme']) && $in['theme'] === 'christmas') ? 'christmas' : '',
         'music' => null
     ];
+
+    $bubbleStyle = (isset($in['bubbleStyle']) && is_string($in['bubbleStyle'])) ? $in['bubbleStyle'] : 'classic';
+    if (!in_array($bubbleStyle, ['classic', 'letter', 'jelly', 'starlit', 'memo'], true)) {
+        $bubbleStyle = 'classic';
+    }
+    $cleanConfig['bubbleStyle'] = $bubbleStyle;
 
     if (isset($in['music']) && is_array($in['music'])) {
         $music = $in['music'];
