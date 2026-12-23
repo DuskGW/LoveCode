@@ -110,7 +110,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 10;
-  opacity: 0.3;
+  opacity: 1;
   pointer-events: none;
 }
 
@@ -118,7 +118,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 10;
-  opacity: 0.3;
+  opacity: 1;
   pointer-events: none;
 }
 
@@ -1114,7 +1114,7 @@ body.christmas-mode #snow-canvas { display: block; }
   inset: 0;
   z-index: 30;
   overflow: hidden;
-  background: #211E1A;
+  background: rgba(21, 18, 15, 0.28);
 }
 #play-area:not(.hidden) { display: block; }
 #play-area.force-fullscreen { z-index: 10001; }
