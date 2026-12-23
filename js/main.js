@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122411';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122411';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122411';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122411';
-import { initSnow } from './snow.js?v=2026122411';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122411';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122411';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122412';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122412';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122412';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122412';
+import { initSnow } from './snow.js?v=2026122412';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122412';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122412';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -62,6 +62,13 @@ const CHAT_STAGES = {
 
 let currentChatStage = CHAT_STAGES.START;
 let chatRawTexts = null;
+const explicitChoices = { bubble: false, font: false, animation: false, density: false };
+function resetExplicitChoices() {
+  explicitChoices.bubble = false;
+  explicitChoices.font = false;
+  explicitChoices.animation = false;
+  explicitChoices.density = false;
+}
 
 document.addEventListener('DOMContentLoaded', () => {
   tryCleanupOldStorage();
@@ -136,7 +143,7 @@ function initEventListeners() {
     stateManager.set('selectedColor', 'random');
     openChatPanel();
     currentChatStage = CHAT_STAGES.IMAGE;
-    showBotMessage('好的！接下来请上传背景图片，可以选择1-5张哦~', CHAT_STAGES.IMAGE);
+    showBotMessage('好的！接下来请上传背景图片，最多可以选5张，也可以跳过用默认背景哦~', CHAT_STAGES.IMAGE);
   });
 
   document.getElementById('btn-friend').addEventListener('click', () => {
@@ -276,6 +283,7 @@ function closeChatAudioPreview() {
 
 function openChatPanel() {
   chatRawTexts = null;
+  resetExplicitChoices();
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('chat-panel').classList.remove('hidden');
   document.getElementById('chat-input').value = '';
@@ -298,6 +306,7 @@ function openChatPanel() {
 function closeChatPanel() {
   closeChatAudioPreview();
   chatRawTexts = null;
+  resetExplicitChoices();
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
   stateManager.set('theme', '');
@@ -475,11 +484,12 @@ function showImageUpload() {
       <label for="chat-image-upload" class="chat-image-upload">
         <i class="fa fa-cloud-upload"></i>
         <p>点击或拖拽图片到此处上传作为背景图轮播</p>
-        <p class="chat-upload-sub">最多 5 张图片，单张不超过 10MB</p>
+        <p class="chat-upload-sub">可选 · 最多 5 张图片，单张不超过 10MB</p>
         <input id="chat-image-upload" type="file" accept="image/*" multiple class="hidden">
       </label>
       <div id="chat-image-preview" class="chat-image-preview"></div>
       <button class="chat-choice w-full chat-action-spaced" onclick="confirmImageUpload()" id="confirm-image-btn" disabled>确认上传并继续</button>
+      <button type="button" class="chat-skip-btn" onclick="skipImageUpload()">不用背景图，继续下一步</button>
     </div>
   `;
 
@@ -518,6 +528,13 @@ window.confirmImageUpload = function() {
     showUserMessage(`已上传 ${images.length} 张图片`);
     showBotMessage('图片上传完成！接下来选一首喜欢的音乐，截取最想放的片段吧~', CHAT_STAGES.MUSIC);
   }
+};
+
+window.skipImageUpload = function() {
+  stateManager.set('images', []);
+  stateManager.set('uploadedFileHashes', []);
+  showUserMessage('这次不用背景图');
+  showBotMessage('好呀，那就不放背景图，用默认渐变背景。接下来选一首喜欢的音乐，截取最想放的片段吧~', CHAT_STAGES.MUSIC);
 };
 
 function renderImagePreview() {
@@ -1095,7 +1112,7 @@ function showBubbleStyleOptions() {
     return `
       <button
         type="button"
-        class="bubble-style-card ${style.value === currentStyle.value ? 'selected' : ''}"
+        class="bubble-style-card ${explicitChoices.bubble && style.value === currentStyle.value ? 'selected' : ''}"
         data-bubble-style="${style.value}"
         onclick="selectBubbleStyle('${style.value}')"
       >
@@ -1125,6 +1142,7 @@ function showBubbleStyleOptions() {
 
 window.selectBubbleStyle = function(styleValue) {
   const style = getBubbleStyle(styleValue);
+  explicitChoices.bubble = true;
   stateManager.set('bubbleStyle', style.value);
   stateManager.set('selectedColor', 'random');
   document.querySelectorAll('.bubble-style-card').forEach(el => {
@@ -1137,6 +1155,7 @@ window.selectBubbleStyle = function(styleValue) {
 
 function showFontOptions() {
   const choicesContainer = document.getElementById('chat-choices');
+  const selectedFont = stateManager.get('selectedFont');
 
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
@@ -1144,7 +1163,7 @@ function showFontOptions() {
       <div class="font-options">
         ${FONT_STYLES.map(font => `
           <div
-            class="font-option ${font.value === 'round' ? 'selected' : ''}"
+            class="font-option ${explicitChoices.font && font.value === selectedFont ? 'selected' : ''}"
             data-font="${font.value}"
             onclick="selectFont('${font.value}')"
           >
@@ -1158,6 +1177,7 @@ function showFontOptions() {
 }
 
 window.selectFont = function(font) {
+  explicitChoices.font = true;
   stateManager.set('selectedFont', font);
   document.querySelectorAll('.font-option').forEach(el => el.classList.remove('selected'));
   document.querySelector(`[data-font="${font}"]`)?.classList.add('selected');
@@ -1168,6 +1188,7 @@ window.selectFont = function(font) {
 
 function showAnimationOptions() {
   const choicesContainer = document.getElementById('chat-choices');
+  const selectedAnimation = stateManager.get('selectedAnimation');
   
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
@@ -1175,7 +1196,7 @@ function showAnimationOptions() {
       <div class="chat-animation-options">
         ${ANIMATIONS.map(anim => `
           <div 
-            class="chat-animation-option ${anim.value === 'float' ? 'selected' : ''}" 
+            class="chat-animation-option ${explicitChoices.animation && anim.value === selectedAnimation ? 'selected' : ''}" 
             data-animation="${anim.value}"
             onclick="selectAnimation('${anim.value}')"
           >
@@ -1196,6 +1217,7 @@ function getAnimationIcon(type) {
 }
 
 window.selectAnimation = function(animation) {
+  explicitChoices.animation = true;
   stateManager.set('selectedAnimation', animation);
   document.querySelectorAll('.chat-animation-option').forEach(el => el.classList.remove('selected'));
   document.querySelector(`[data-animation="${animation}"]`)?.classList.add('selected');
@@ -1206,6 +1228,7 @@ window.selectAnimation = function(animation) {
 
 function showDensityOptions() {
   const choicesContainer = document.getElementById('chat-choices');
+  const selectedDensity = stateManager.get('density');
   
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
@@ -1213,7 +1236,7 @@ function showDensityOptions() {
       <div class="chat-density-options">
         ${DENSITY_OPTIONS.map(density => `
           <div 
-            class="chat-density-option ${density.value === 'medium' ? 'selected' : ''}" 
+            class="chat-density-option ${explicitChoices.density && density.value === selectedDensity ? 'selected' : ''}" 
             data-density="${density.value}"
             onclick="selectDensity('${density.value}')"
           >
@@ -1226,6 +1249,7 @@ function showDensityOptions() {
 }
 
 window.selectDensity = function(density) {
+  explicitChoices.density = true;
   stateManager.set('density', density);
   document.querySelectorAll('.chat-density-option').forEach(el => el.classList.remove('selected'));
   document.querySelector(`[data-density="${density}"]`).classList.add('selected');
@@ -1380,6 +1404,7 @@ function renderResultSummary() {
   const anim = ANIMATIONS.find(a => a.value === stateManager.get('selectedAnimation'));
   const density = DENSITY_OPTIONS.find(d => d.value === stateManager.get('density'));
   const count = (stateManager.get('floatTexts') || []).length;
+  const imageCount = (stateManager.get('images') || []).length;
   const music = stateManager.get('music');
   const musicValue = isValidMusicConfig(music)
     ? `${music.name || '已选歌曲'}（${formatMusicTime(music.start)}-${formatMusicTime(music.end)}）`
@@ -1387,7 +1412,7 @@ function renderResultSummary() {
 
   const items = [
     { icon: 'fa-heart', label: '祝福对象', value: stateManager.get('friendName') || '亲爱的' },
-    { icon: 'fa-picture-o', label: '背景照片', value: `${stateManager.get('images').length} 张` },
+    { icon: 'fa-picture-o', label: '背景照片', value: imageCount > 0 ? `${imageCount} 张` : '默认背景' },
     { icon: 'fa-music', label: '背景音乐', value: musicValue },
     { icon: 'fa-comment-o', label: '气泡样式', value: bubbleStyle.name },
     { icon: 'fa-font', label: '字体', value: font?.name || '清新圆体' },
@@ -1421,7 +1446,7 @@ function handleChatSend() {
     case CHAT_STAGES.NAME:
       if (value.length > 0 && value.length <= 20) {
         stateManager.set('friendName', value);
-        showBotMessage(`好的，祝福将送给 ${value}！接下来请上传背景图片~`, CHAT_STAGES.IMAGE);
+        showBotMessage(`好的，祝福将送给 ${value}！接下来请上传背景图片，最多可以选5张，也可以跳过用默认背景哦~`, CHAT_STAGES.IMAGE);
       } else {
         showBotMessage('名字需要在1-20个字符之间哦，请重新输入~');
       }
@@ -1621,7 +1646,9 @@ function startPlay() {
   setPlayControlsExpanded(false);
   updatePlayPauseUI(false);
 
-  createImageCarousel(stateManager.get('images'), stateManager.get('duration'));
+  const playImages = Array.isArray(stateManager.get('images')) ? stateManager.get('images') : [];
+  playArea.classList.toggle('no-images', playImages.length === 0);
+  createImageCarousel(playImages, stateManager.get('duration'));
 
   const startExperience = () => {
     playSelectedMusic();
@@ -1646,7 +1673,7 @@ function stopPlay() {
   stateManager.set('isPlaying', false);
   resetBackgroundMusic();
   document.getElementById('play-area').classList.add('hidden');
-  document.getElementById('play-area').classList.remove('force-fullscreen');
+  document.getElementById('play-area').classList.remove('force-fullscreen', 'no-images');
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
   setPlayControlsExpanded(false);
@@ -1737,6 +1764,7 @@ function restart() {
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('result-panel').classList.add('hidden');
 
+  resetExplicitChoices();
   currentChatStage = CHAT_STAGES.START;
 
   stateManager.set('uploadedFileHashes', []);

@@ -3,7 +3,7 @@
  * 飘出的祝福文字被圣诞树吸引，沿光轨飞入，从树底到树顶一圈圈堆积成树；
  * 成树后缓慢自转，点击树或控制条上的树按钮可散成星河，再重新聚成树。
  */
-import { FONT_STYLES } from './config.js?v=2026122411';
+import { FONT_STYLES } from './config.js?v=2026122412';
 
 const XMAS_PALETTE = [
   { bg: '#C9403A', fg: '#FFF8EC', glow: 'rgba(201,64,58,0.6)' },

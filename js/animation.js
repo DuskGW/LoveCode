@@ -1,4 +1,4 @@
-import { ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122411';
+import { ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122412';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;

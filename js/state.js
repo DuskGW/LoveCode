@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG } from './config.js?v=2026122411';
+import { DEFAULT_CONFIG } from './config.js?v=2026122412';
 
 function createDefaultState() {
   return {
