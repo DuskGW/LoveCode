@@ -1,7 +1,7 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
 import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=2026122401';
-import { createImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122401';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122402';
 import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122401';
 import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122401';
 import { initSnow } from './snow.js?v=2026122401';
@@ -976,6 +976,7 @@ function stopPlay() {
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('action-container').classList.add('hidden');
   stopFloatAnimation();
+  stopImageCarousel();
   stopTextTree();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
@@ -1031,6 +1032,7 @@ function restart() {
   applyTheme('');
   clearLocalBackup();
   stopFloatAnimation();
+  stopImageCarousel();
 
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');

@@ -4,11 +4,13 @@ import { escapeHtml } from './utils.js';
 let floatTimer = null;
 let pendingTimers = [];
 let isPaused = false;
+let carouselTimer = null;
 
 export function createImageCarousel(images, duration) {
   const carouselContainer = document.querySelector('.carousel-container');
   if (!carouselContainer) return;
 
+  stopImageCarousel();
   carouselContainer.innerHTML = '';
 
   images.forEach((src, index) => {
@@ -20,16 +22,29 @@ export function createImageCarousel(images, duration) {
 
   if (images.length > 1) {
     let currentIndex = 0;
-    const items = document.querySelectorAll('.carousel-item');
-    const interval = (8 - duration) * 1000 + 3000;
+    const items = carouselContainer.querySelectorAll('.carousel-item');
+    const interval = 5000;
 
-    if (window.carouselInterval) clearInterval(window.carouselInterval);
-
-    window.carouselInterval = setInterval(() => {
+    carouselTimer = setInterval(() => {
+      if (!carouselContainer.isConnected) {
+        stopImageCarousel();
+        return;
+      }
       items[currentIndex].classList.remove('active');
       currentIndex = (currentIndex + 1) % items.length;
       items[currentIndex].classList.add('active');
     }, interval);
+  }
+}
+
+export function stopImageCarousel() {
+  if (carouselTimer) {
+    clearInterval(carouselTimer);
+    carouselTimer = null;
+  }
+  if (window.carouselInterval) {
+    clearInterval(window.carouselInterval);
+    window.carouselInterval = null;
   }
 }
 
@@ -183,10 +198,6 @@ export function stopFloatAnimation() {
   pendingTimers.forEach(t => clearTimeout(t));
   pendingTimers = [];
   isPaused = false;
-  if (window.carouselInterval) {
-    clearInterval(window.carouselInterval);
-    window.carouselInterval = null;
-  }
 }
 
 export function createAutoPlayGuide(config = {}) {
