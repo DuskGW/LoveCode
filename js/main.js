@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122408';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122408';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122408';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122408';
-import { initSnow } from './snow.js?v=2026122408';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122408';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122408';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122411';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122411';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122411';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122411';
+import { initSnow } from './snow.js?v=2026122411';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122411';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122411';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -61,6 +61,7 @@ const CHAT_STAGES = {
 };
 
 let currentChatStage = CHAT_STAGES.START;
+let chatRawTexts = null;
 
 document.addEventListener('DOMContentLoaded', () => {
   tryCleanupOldStorage();
@@ -158,7 +159,7 @@ function initEventListeners() {
     showBotMessage('🎄 Merry Christmas！这是圣诞限定入口，给重要的人送上一份特别的圣诞祝福吧~ 先告诉我，这份祝福要送给谁呢？', CHAT_STAGES.NAME);
   });
 
-  document.getElementById('chat-back').addEventListener('click', closeChatPanel);
+  document.getElementById('chat-back').addEventListener('click', handleChatBack);
   document.getElementById('chat-send').addEventListener('click', handleChatSend);
   document.getElementById('chat-input').addEventListener('keypress', (e) => {
     if (e.key === 'Enter') {
@@ -274,10 +275,12 @@ function closeChatAudioPreview() {
 }
 
 function openChatPanel() {
+  chatRawTexts = null;
   document.getElementById('control-panel').classList.add('hidden');
   document.getElementById('chat-panel').classList.remove('hidden');
   document.getElementById('chat-input').value = '';
   updateStageIndicator(currentChatStage);
+  updateChatBackButton(currentChatStage);
   const welcomeText = isChristmasTheme()
     ? '嗨~ 我是你的LoveCode小助手，圣诞快乐呀 🎄 让我来帮你创建一份特别的圣诞祝福吧！'
     : '嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！';
@@ -294,6 +297,7 @@ function openChatPanel() {
 
 function closeChatPanel() {
   closeChatAudioPreview();
+  chatRawTexts = null;
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
   stateManager.set('theme', '');
@@ -353,8 +357,56 @@ function updateStageIndicator(stage) {
   if (fill) fill.style.width = `${(info.step / TOTAL_STAGES) * 100}%`;
 }
 
+function getPreviousChatStage(stage) {
+  if (stage === CHAT_STAGES.NAME) return null;
+  if (stage === CHAT_STAGES.IMAGE) {
+    return stateManager.get('isFriend') ? CHAT_STAGES.NAME : null;
+  }
+  const order = [
+    CHAT_STAGES.IMAGE,
+    CHAT_STAGES.MUSIC,
+    CHAT_STAGES.BUBBLE,
+    CHAT_STAGES.FONT,
+    CHAT_STAGES.ANIMATION,
+    CHAT_STAGES.DENSITY,
+    CHAT_STAGES.SPEED,
+    CHAT_STAGES.TEXTS,
+    CHAT_STAGES.COMPLETE
+  ];
+  const index = order.indexOf(stage);
+  return index > 0 ? order[index - 1] : null;
+}
+
+function updateChatBackButton(stage) {
+  const backBtn = document.getElementById('chat-back');
+  if (!backBtn) return;
+  const hasPrevious = Boolean(getPreviousChatStage(stage));
+  const label = hasPrevious ? '上一步' : '返回';
+  const text = backBtn.querySelector('span');
+  if (text) text.textContent = label;
+  backBtn.setAttribute('aria-label', hasPrevious ? '上一步' : '返回首页');
+}
+
+function handleChatBack() {
+  const previousStage = getPreviousChatStage(currentChatStage);
+  if (!previousStage) {
+    closeChatPanel();
+    return;
+  }
+  closeChatAudioPreview();
+  currentChatStage = previousStage;
+  showStageOptions(previousStage);
+  if (previousStage === CHAT_STAGES.NAME) {
+    const input = document.getElementById('chat-input');
+    const savedName = stateManager.get('friendName');
+    if (input && savedName && savedName !== '亲爱的') input.value = savedName;
+  }
+  showBotMessage('已回到上一步，可以重新选择~');
+}
+
 function showStageOptions(stage) {
   updateStageIndicator(stage);
+  updateChatBackButton(stage);
   if (stage !== CHAT_STAGES.MUSIC) {
     closeChatAudioPreview();
   }
@@ -1254,6 +1306,9 @@ function showTextsInput() {
 今天也要好好爱自己
 你值得被爱`;
   const templateBtnText = isXmas ? '🎄 切换圣诞模板' : '📖 选择其他模板';
+  const initialTexts = Array.isArray(chatRawTexts) && chatRawTexts.length
+    ? chatRawTexts.join('\n')
+    : defaultTexts;
 
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
@@ -1262,19 +1317,27 @@ function showTextsInput() {
         id="chat-texts" 
         class="chat-textarea"
         placeholder="每行一条祝福内容，名字会自动添加在前面"
-      >${escapeHtml(defaultTexts)}</textarea>
+      >${escapeHtml(initialTexts)}</textarea>
       <div class="chat-inline-actions">
         <button class="chat-choice template-btn" onclick="openTemplate()">${templateBtnText}</button>
       </div>
       <button class="chat-choice w-full chat-action-spaced" onclick="confirmTexts()">确认内容</button>
     </div>
   `;
+
+  const textarea = document.getElementById('chat-texts');
+  if (textarea) {
+    textarea.addEventListener('input', () => {
+      chatRawTexts = textarea.value.split('\n');
+    });
+  }
 }
 
 window.openTemplate = function() {
   const textarea = document.getElementById('chat-texts');
   openTemplateModal((content) => {
     textarea.value = content;
+    chatRawTexts = content.split('\n');
   }, { christmas: isChristmasTheme() });
 };
 
@@ -1282,6 +1345,7 @@ window.confirmTexts = function() {
   const textarea = document.getElementById('chat-texts');
   const friendName = stateManager.get('friendName');
   const lines = textarea.value.split('\n').map(text => text.trim()).filter(text => text.length > 0);
+  chatRawTexts = lines;
   
   if (lines.length === 0) {
     showToast('请至少输入一条飘字内容', 'error');
@@ -1621,6 +1685,8 @@ function setPlayControlsExpanded(expanded) {
   }
   const text = toggle.querySelector('.play-controls-toggle-text');
   if (text) text.textContent = expanded ? '收起' : '操作';
+  const icon = toggle.querySelector('i');
+  if (icon) icon.className = expanded ? 'fa fa-times' : 'fa fa-sliders';
 }
 
 function updatePlayPauseUI(paused) {
