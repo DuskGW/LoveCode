@@ -26,8 +26,13 @@ const ID_RE = /^[a-zA-Z0-9]{6,12}$/;
 // 与 backend/save.php、backend/stats.php 一致的限流规则（按 IP 分桶计数）
 const RATE_LIMITS = {
   save: { max: 10, windowMs: 60 * 1000 },
-  stats: { max: 60, windowMs: 60 * 1000 }
+  stats: { max: 60, windowMs: 60 * 1000 },
+  musicSearch: { max: 30, windowMs: 60 * 1000 },
+  musicUrl: { max: 90, windowMs: 60 * 1000 },
+  musicCover: { max: 180, windowMs: 60 * 1000 }
 };
+const MUSIC_API_BASE = process.env.LOVECODE_MUSIC_API || 'https://music-api.gdstudio.xyz/api.php';
+const COVER_PLACEHOLDER = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" rx="14" fill="#EFE9E1"/><path d="M62 26v34a10 10 0 1 1-6-9V34l-20 5v27a10 10 0 1 1-6-9V32z" fill="#B8AEA1"/></svg>';
 const rateBuckets = new Map();
 
 function checkRateLimit(bucket, req) {
@@ -108,8 +113,31 @@ function sanitizeConfig(input) {
     duration: Number.isFinite(Number(inConfig.duration)) ? Number(inConfig.duration) : 4,
     density: str(inConfig.density, 'medium'),
     floatTexts: [],
-    theme: inConfig.theme === 'christmas' ? 'christmas' : ''
+    theme: inConfig.theme === 'christmas' ? 'christmas' : '',
+    music: null
   };
+
+  const music = inConfig.music;
+  if (music && typeof music === 'object') {
+    const id = String(music.id || '');
+    if (/^\d{1,20}$/.test(id)) {
+      const start = Math.max(0, Math.floor(Number(music.start) || 0));
+      let end = Math.floor(Number(music.end) || 0);
+      if (Number.isFinite(end) && end > start) {
+        end = Math.min(end, start + 300);
+        clean.music = {
+          id,
+          name: typeof music.name === 'string' ? music.name.slice(0, 60) : '已选歌曲',
+          artist: typeof music.artist === 'string' ? music.artist.slice(0, 60) : '',
+          album: typeof music.album === 'string' ? music.album.slice(0, 60) : '',
+          pic_id: typeof music.pic_id === 'string' ? music.pic_id.replace(/[^0-9]/g, '').slice(0, 30) : '',
+          start,
+          end,
+          duration: Math.max(0, Math.floor(Number(music.duration) || 0))
+        };
+      }
+    }
+  }
 
   if (Array.isArray(inConfig.images)) {
     for (const img of inConfig.images) {
@@ -260,6 +288,157 @@ async function handleStats(req, res) {
   return sendJson(res, 200, { success: true, data: { viewCount: record.viewCount } });
 }
 
+function isAllowedNetUrl(rawUrl, audioOnly = false) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return audioOnly ? /(^|\.)music\.126\.net$/.test(host) : /(^|\.)126\.net$/.test(host);
+}
+
+async function fetchMusicUpstream(params) {
+  const upstream = new URL(MUSIC_API_BASE);
+  upstream.searchParams.set('source', 'netease');
+  Object.entries(params).forEach(([key, value]) => upstream.searchParams.set(key, String(value)));
+  const response = await fetch(upstream, {
+    headers: { 'User-Agent': 'LoveCode/1.0', 'Accept': 'application/json, text/plain, */*' },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error(`UPSTREAM_${response.status}`);
+  const data = await response.json();
+  if (!data || typeof data !== 'object') throw new Error('UPSTREAM_BAD_DATA');
+  return data;
+}
+
+function sendCoverPlaceholder(res) {
+  res.writeHead(200, {
+    'Content-Type': 'image/svg+xml',
+    'Cache-Control': 'public, max-age=300'
+  });
+  res.end(COVER_PLACEHOLDER);
+}
+
+async function handleMusic(req, res, url) {
+  if (req.method !== 'GET') {
+    return sendJson(res, 405, { success: false, message: '不支持的请求方法' });
+  }
+  const action = url.searchParams.get('action') || '';
+
+  if (action === 'search') {
+    if (!checkRateLimit('musicSearch', req)) {
+      return sendJson(res, 429, { success: false, message: '搜索太频繁了，休息一下再试' });
+    }
+    const keyword = (url.searchParams.get('q') || '').trim();
+    if (!keyword) return sendJson(res, 400, { success: false, message: '请输入歌名或歌手' });
+    if (keyword.length > 60) return sendJson(res, 400, { success: false, message: '搜索词太长了' });
+    const requested = parseInt(url.searchParams.get('limit') || '8', 10);
+    const limit = Math.min(15, Math.max(1, Number.isFinite(requested) ? requested : 8));
+
+    try {
+      const list = await fetchMusicUpstream({ types: 'search', name: keyword, count: limit, pages: 1 });
+      if (!Array.isArray(list)) throw new Error('UPSTREAM_BAD_LIST');
+      const results = [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.url_id || item.id || '');
+        const name = typeof item.name === 'string' ? item.name : '';
+        if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || !name) continue;
+        const artists = Array.isArray(item.artist) ? item.artist.filter(a => typeof a === 'string' && a) : [];
+        const artist = typeof item.artist === 'string' ? item.artist : artists.join(' / ');
+        results.push({
+          id,
+          name: name.slice(0, 80),
+          artist: (artist || '未知歌手').slice(0, 80),
+          album: (typeof item.album === 'string' ? item.album : '').slice(0, 80),
+          pic_id: String(item.pic_id || '').replace(/[^0-9]/g, ''),
+          source: 'netease'
+        });
+      }
+      return sendJson(res, 200, { success: true, data: results });
+    } catch (error) {
+      console.error('[music search] failed:', error.message);
+      return sendJson(res, 502, { success: false, message: '音乐搜索服务暂时不可用，请稍后重试' });
+    }
+  }
+
+  if (action === 'url') {
+    if (!checkRateLimit('musicUrl', req)) {
+      return sendJson(res, 429, { success: false, message: '请求太频繁了，稍后再试' });
+    }
+    const id = (url.searchParams.get('id') || '').trim();
+    if (!/^\d{1,20}$/.test(id)) {
+      return sendJson(res, 400, { success: false, message: '无效的歌曲 ID' });
+    }
+    try {
+      let data = null;
+      let lastError = null;
+      let gotResponse = false;
+      const attempts = [320, 128, 128];
+      for (const br of attempts) {
+        try {
+          const result = await fetchMusicUpstream({ types: 'url', id, br });
+          gotResponse = true;
+          if (result.url) {
+            data = result;
+            break;
+          }
+        } catch (error) {
+          lastError = error;
+          console.warn(`[music url] upstream attempt br=${br} failed:`, error.message);
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (!data || !data.url || !isAllowedNetUrl(String(data.url), true)) {
+        if (!gotResponse && lastError) {
+          return sendJson(res, 502, { success: false, message: '音源解析失败，请稍后重试' });
+        }
+        return sendJson(res, 404, { success: false, message: '这首歌暂时没有可用音源' });
+      }
+      return sendJson(res, 200, {
+        success: true,
+        data: {
+          url: String(data.url),
+          br: Number(data.br) || 0,
+          size: Number(data.size) || 0
+        }
+      });
+    } catch (error) {
+      console.error('[music url] failed:', error.message);
+      return sendJson(res, 502, { success: false, message: '音源解析失败，请稍后重试' });
+    }
+  }
+
+  if (action === 'cover') {
+    if (!checkRateLimit('musicCover', req)) {
+      res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Too Many Requests');
+    }
+    const picId = (url.searchParams.get('id') || '').replace(/[^0-9]/g, '').slice(0, 30);
+    if (picId) {
+      try {
+        const data = await fetchMusicUpstream({ types: 'pic', id: picId, size: 200 });
+        const target = String(data.url || '');
+        if (target && isAllowedNetUrl(target)) {
+          res.writeHead(302, {
+            'Location': target,
+            'Cache-Control': 'public, max-age=86400'
+          });
+          return res.end();
+        }
+      } catch (error) {
+        console.error('[music cover] failed:', error.message);
+      }
+    }
+    return sendCoverPlaceholder(res);
+  }
+
+  return sendJson(res, 400, { success: false, message: '未知的接口操作' });
+}
+
 async function serveStatic(req, res, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -317,6 +496,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/backend/save.php') return await handleSave(req, res);
     if (url.pathname === '/backend/load.php') return await handleLoad(req, res, url);
     if (url.pathname === '/backend/stats.php') return await handleStats(req, res);
+    if (url.pathname === '/backend/music.php') return await handleMusic(req, res, url);
     if (url.pathname.startsWith('/backend/') && url.pathname.endsWith('.php')) {
       return sendJson(res, 404, { success: false, message: '接口不存在' });
     }

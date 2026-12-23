@@ -16,7 +16,7 @@
 - **配置摘要** - 创建完会列出这次选的所有设置
 - **一键分享** - 生成链接，朋友点开就能看
 - **响应式设计** - 手机上也能正常用
-- **背景音乐** - 本地 MP3，不依赖外链
+- **网易云音乐** - 选完照片后可以搜索歌曲、试听并截取片段，音乐地址通过开源的 music-api 解析
 
 ## 快速开始
 
@@ -63,7 +63,6 @@ index.html
 css/
 js/
 fonts/
-audio/
 images/
 backend/
 LICENSE
@@ -162,7 +161,7 @@ A: 分享数据默认 7 天过期，且保存在 `backend/storage/`。确认该�
 A: 检查 `php.ini` 的 `post_max_size` 和 `upload_max_filesize`，建议设为 `8M` 以上。
 
 **Q: 背景音乐无法播放？**
-A: 浏览器要求用户交互后才能播放音频，点击页面右下角音乐按钮即可。
+A: 音乐地址由服务器通过 `backend/music.php` 解析，先确认服务器能访问外网、PHP 开启了 cURL 或 `allow_url_fopen`；浏览器要求用户交互后才能播放音频，点击播放页的音乐按钮即可。
 
 ## 本地开发
 
@@ -187,8 +186,6 @@ LoveCode/
 │   ├── style.css           # 自定义样式
 │   └── font-awesome.min.css
 ├── fonts/                  # FontAwesome 字体（5 个格式）
-├── audio/
-│   └── background.mp3      # 背景音乐
 ├── images/
 │   └── robot.gif           # 机器人头像
 ├── js/
@@ -209,6 +206,7 @@ LoveCode/
     ├── save.php            # 保存配置
     ├── load.php            # 加载配置
     ├── stats.php           # 浏览量统计
+    ├── music.php           # 网易云音乐解析代理（搜索 / 播放地址 / 封面）
     ├── storage/            # 运行时数据（git 里只留 .gitkeep 和 .htaccess）
     │   ├── .gitkeep
     │   └── .htaccess
@@ -221,6 +219,7 @@ LoveCode/
 - **图标 / HTTP**: FontAwesome、Axios（均已本地化，无 CDN 依赖）
 - **动画**: CSS Keyframes + JavaScript（飘升 / 飘落）
 - **后端**: PHP + JSON 文件存储
+- **音乐解析**: 开源的 GD Studio Music API（由 `backend/music.php` 代理转发）
 - **图片处理**: Canvas API
 
 前端依赖都放在项目里，断网也能打开页面。

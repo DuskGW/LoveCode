@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=20261225';
+import { BACKEND_CONFIG } from './config.js?v=2026122403';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -51,6 +51,85 @@ function generateShareId(length = SHARE_ID_LENGTH) {
   return id;
 }
 
+function sanitizeMusicForSave(music) {
+  if (!music || typeof music !== 'object') return null;
+  const id = String(music.id || '');
+  if (!/^\d{1,20}$/.test(id)) return null;
+  const start = Math.max(0, Math.floor(Number(music.start) || 0));
+  let end = Math.floor(Number(music.end) || 0);
+  if (!Number.isFinite(end) || end <= start) end = start + 30;
+  end = Math.min(end, start + 300);
+  return {
+    id,
+    name: String(music.name || '已选歌曲').slice(0, 60),
+    artist: String(music.artist || '').slice(0, 60),
+    album: String(music.album || '').slice(0, 60),
+    pic_id: String(music.pic_id || '').replace(/[^0-9]/g, '').slice(0, 30),
+    start,
+    end,
+    duration: Math.max(0, Math.floor(Number(music.duration) || 0))
+  };
+}
+
+function parseSavedMusic(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '');
+  if (!/^\d{1,20}$/.test(id)) return null;
+  const start = Math.max(0, Math.floor(Number(raw.start) || 0));
+  const end = Math.floor(Number(raw.end) || 0);
+  if (!Number.isFinite(end) || end <= start) return null;
+  return {
+    id,
+    name: typeof raw.name === 'string' && raw.name ? raw.name : '已选歌曲',
+    artist: typeof raw.artist === 'string' ? raw.artist : '',
+    album: typeof raw.album === 'string' ? raw.album : '',
+    pic_id: typeof raw.pic_id === 'string' ? raw.pic_id.replace(/[^0-9]/g, '').slice(0, 30) : '',
+    start,
+    end,
+    duration: Math.max(0, Math.floor(Number(raw.duration) || 0))
+  };
+}
+
+export function getMusicCoverUrl(picId) {
+  return `${BACKEND_CONFIG.API_BASE}/music.php?action=cover&id=${encodeURIComponent(String(picId || ''))}`;
+}
+
+export async function searchNeteaseMusic(keyword, limit = 8) {
+  try {
+    const response = await axios({
+      url: `${BACKEND_CONFIG.API_BASE}/music.php?action=search&q=${encodeURIComponent(keyword)}&limit=${encodeURIComponent(limit)}`,
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-cache' },
+      timeout: 15000
+    });
+    if (!response.data || !response.data.success) {
+      throw new Error((response.data && response.data.message) || '音乐搜索失败');
+    }
+    return Array.isArray(response.data.data) ? response.data.data : [];
+  } catch (error) {
+    const serverMessage = error.response && error.response.data && error.response.data.message;
+    throw new Error(serverMessage || '音乐搜索失败，请稍后重试');
+  }
+}
+
+export async function resolveMusicUrl(id) {
+  try {
+    const response = await axios({
+      url: `${BACKEND_CONFIG.API_BASE}/music.php?action=url&id=${encodeURIComponent(String(id))}`,
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-cache' },
+      timeout: 20000
+    });
+    if (!response.data || !response.data.success || !response.data.data || !response.data.data.url) {
+      throw new Error((response.data && response.data.message) || '音源解析失败');
+    }
+    return response.data.data;
+  } catch (error) {
+    const serverMessage = error.response && error.response.data && error.response.data.message;
+    throw new Error(serverMessage || '音源解析失败，请稍后重试');
+  }
+}
+
 export async function saveConfigToBackend(state) {
   const configPayload = {
     isFriend: state.isFriend,
@@ -64,7 +143,8 @@ export async function saveConfigToBackend(state) {
     duration: state.duration,
     density: state.density || 'medium',
     floatTexts: state.floatTexts,
-    theme: state.theme === 'christmas' ? 'christmas' : ''
+    theme: state.theme === 'christmas' ? 'christmas' : '',
+    music: sanitizeMusicForSave(state.music)
   };
   const client = navigator.userAgent.substring(0, 200);
 
@@ -160,6 +240,7 @@ export async function loadConfigFromBackend(shareId) {
         ? raw.floatTexts.filter(text => typeof text === 'string').slice(0, 100)
         : [],
       theme: raw.theme === 'christmas' ? 'christmas' : '',
+      music: parseSavedMusic(raw.music),
       shareId,
       isSharedPlay: true,
       viewCount: configData.viewCount || 0

@@ -16,7 +16,8 @@ export const DEFAULT_CONFIG = {
   floatTexts: [],
   density: 'medium',
   uploadedFileHashes: [],
-  theme: ''
+  theme: '',
+  music: null
 };
 
 export const COLORS = [

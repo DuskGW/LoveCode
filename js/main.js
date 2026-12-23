@@ -1,34 +1,56 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount } from './api.js?v=2026122401';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122402';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122401';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122401';
-import { initSnow } from './snow.js?v=2026122401';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122401';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122401';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122403';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122403';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122403';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122403';
+import { initSnow } from './snow.js?v=2026122403';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122403';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122403';
 
 let isMusicPlaying = false;
+let musicReady = false;
+let musicLoadToken = 0;
+let activeMusicClip = null;
+let musicSearchResults = [];
+let musicSearchSeq = 0;
+let musicResolveSeq = 0;
+let musicSelectedDraft = null;
+let musicPreviewAudio = null;
+let musicPreviewPlaying = false;
+
 const bgMusic = document.getElementById('background-music');
 bgMusic.volume = 0.35;
+bgMusic.loop = false;
+bgMusic.addEventListener('timeupdate', enforceMusicClip);
+bgMusic.addEventListener('ended', () => {
+  if (activeMusicClip) {
+    try { bgMusic.currentTime = activeMusicClip.start; } catch (e) {}
+    if (isMusicPlaying) bgMusic.play().catch(() => {});
+  }
+});
+
+const TOTAL_STAGES = 7;
 
 const STAGE_INFO = {
   start:     { step: 1, label: '开始' },
   name:      { step: 1, label: '称呼' },
   image:     { step: 2, label: '背景' },
-  color:     { step: 3, label: '颜色' },
-  font:      { step: 4, label: '字体' },
-  animation: { step: 5, label: '动效' },
-  density:   { step: 6, label: '密度' },
-  speed:     { step: 6, label: '速度' },
-  texts:     { step: 6, label: '祝福语' },
-  complete:  { step: 6, label: '完成' }
+  music:     { step: 3, label: '音乐' },
+  color:     { step: 4, label: '颜色' },
+  font:      { step: 5, label: '字体' },
+  animation: { step: 6, label: '动效' },
+  density:   { step: 7, label: '密度' },
+  speed:     { step: 7, label: '速度' },
+  texts:     { step: 7, label: '祝福语' },
+  complete:  { step: 7, label: '完成' }
 };
 
 const CHAT_STAGES = {
   START: 'start',
   NAME: 'name',
   IMAGE: 'image',
+  MUSIC: 'music',
   COLOR: 'color',
   FONT: 'font',
   ANIMATION: 'animation',
@@ -226,15 +248,16 @@ function initEventListeners() {
     toggleBackgroundMusic();
     hideActionMenu();
   });
-
-  document.body.addEventListener('touchstart', unlockAudio, { once: true });
-  document.addEventListener('WeixinJSBridgeReady', unlockAudio, { once: true });
 }
 
-function unlockAudio() {
-  if (!isMusicPlaying && bgMusic.paused) {
-    bgMusic.play().catch(() => {});
+function closeChatAudioPreview() {
+  stopMusicPreview();
+  if (musicPreviewAudio) {
+    musicPreviewAudio.removeAttribute('src');
+    try { musicPreviewAudio.load(); } catch (e) {}
+    musicPreviewAudio = null;
   }
+  musicResolveSeq++;
 }
 
 function openChatPanel() {
@@ -257,6 +280,7 @@ function openChatPanel() {
 }
 
 function closeChatPanel() {
+  closeChatAudioPreview();
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
   stateManager.set('theme', '');
@@ -312,12 +336,15 @@ function updateStageIndicator(stage) {
   const info = STAGE_INFO[stage] || STAGE_INFO.start;
   const badge = document.getElementById('step-badge');
   const fill = document.getElementById('progress-fill');
-  if (badge) badge.textContent = `${info.step} / 6`;
-  if (fill) fill.style.width = `${(info.step / 6) * 100}%`;
+  if (badge) badge.textContent = `${info.step} / ${TOTAL_STAGES}`;
+  if (fill) fill.style.width = `${(info.step / TOTAL_STAGES) * 100}%`;
 }
 
 function showStageOptions(stage) {
   updateStageIndicator(stage);
+  if (stage !== CHAT_STAGES.MUSIC) {
+    closeChatAudioPreview();
+  }
   const choicesContainer = document.getElementById('chat-choices');
   choicesContainer.innerHTML = '';
   document.getElementById('chat-input').style.display = 'none';
@@ -333,6 +360,10 @@ function showStageOptions(stage) {
 
     case CHAT_STAGES.IMAGE:
       showImageUpload();
+      break;
+
+    case CHAT_STAGES.MUSIC:
+      showMusicOptions();
       break;
 
     case CHAT_STAGES.COLOR:
@@ -420,7 +451,7 @@ window.confirmImageUpload = function() {
   const images = stateManager.get('images');
   if (images.length > 0) {
     showUserMessage(`已上传 ${images.length} 张图片`);
-    showBotMessage('图片上传完成！接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
+    showBotMessage('图片上传完成！接下来选一首喜欢的音乐，截取最想放的片段吧~', CHAT_STAGES.MUSIC);
   }
 };
 
@@ -563,6 +594,415 @@ function simpleHash(arrayBuffer) {
     hash = hash & hash;
   }
   return Math.abs(hash).toString(36);
+}
+
+function formatMusicTime(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function stopMusicPreview() {
+  if (musicPreviewAudio) {
+    musicPreviewAudio.pause();
+  }
+  musicPreviewPlaying = false;
+  const btn = document.getElementById('music-preview-btn');
+  if (btn) btn.innerHTML = '<i class="fa fa-play"></i> 试听片段';
+}
+
+function setMusicStatus(text, tone = '') {
+  const statusEl = document.getElementById('music-status');
+  if (!statusEl) return;
+  if (!text) {
+    statusEl.className = 'music-status hidden';
+    statusEl.textContent = '';
+    return;
+  }
+  statusEl.className = `music-status${tone ? ` is-${tone}` : ''}`;
+  statusEl.textContent = text;
+}
+
+function showMusicOptions() {
+  closeChatAudioPreview();
+  musicSearchResults = [];
+  musicSelectedDraft = null;
+  musicSearchSeq++;
+
+  const choicesContainer = document.getElementById('chat-choices');
+  const hotKeywords = ['告白气球', '晴天', '小幸运', '起风了', '温柔'];
+  choicesContainer.innerHTML = `
+    <div class="chat-options-block music-panel">
+      <p class="chat-option-hint">🎵 搜一首网易云音乐里的歌，再截取最想放的那一小段</p>
+      <div class="music-search-row">
+        <input id="music-search-input" class="music-search-input" type="search" placeholder="搜索歌名 / 歌手" autocomplete="off" enterkeyhint="search" aria-label="搜索音乐">
+        <button id="music-search-btn" class="music-search-btn" type="button"><i class="fa fa-search"></i> 搜索</button>
+      </div>
+      <div class="music-hot" aria-label="热门搜索">
+        ${hotKeywords.map(keyword => `<button type="button" class="music-hot-chip" data-keyword="${keyword}">${keyword}</button>`).join('')}
+      </div>
+      <div id="music-status" class="music-status hidden"></div>
+      <div id="music-results" class="music-results"></div>
+      <div id="music-editor" class="music-editor hidden"></div>
+      <button id="music-confirm-btn" class="chat-choice w-full chat-action-spaced" type="button" disabled>用这首歌，继续下一步</button>
+      <p class="music-source-note">音乐来自网易云音乐，通过开源 music-api 解析，仅用于个人祝福页试听</p>
+    </div>
+  `;
+
+  const input = document.getElementById('music-search-input');
+  const searchBtn = document.getElementById('music-search-btn');
+  searchBtn.addEventListener('click', () => searchMusicStage(input.value.trim()));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      searchMusicStage(input.value.trim());
+    }
+  });
+  document.querySelectorAll('.music-hot-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      input.value = chip.dataset.keyword || '';
+      searchMusicStage(input.value);
+    });
+  });
+  document.getElementById('music-confirm-btn').addEventListener('click', confirmMusicSelection);
+
+  // 进入这一步先展示一首热门歌，省得面对空白列表；搜索框随时可以换关键词
+  searchMusicStage('告白气球', { silentInput: true });
+}
+
+async function searchMusicStage(keyword, options = {}) {
+  if (!keyword) {
+    showToast('请输入歌名或歌手', 'info');
+    return;
+  }
+
+  const seq = ++musicSearchSeq;
+  if (!options.silentInput) {
+    const input = document.getElementById('music-search-input');
+    if (input) input.value = keyword;
+  }
+
+  const searchBtn = document.getElementById('music-search-btn');
+  if (searchBtn) searchBtn.disabled = true;
+  setMusicStatus(options.silentInput ? '正在准备推荐歌曲…' : '正在搜索…', 'loading');
+
+  try {
+    const list = await searchNeteaseMusic(keyword, 8);
+    if (seq !== musicSearchSeq) return;
+    musicSearchResults = list;
+    renderMusicResults(list);
+    if (list.length === 0) {
+      setMusicStatus('没有找到相关的歌，换个关键词试试', 'error');
+    } else {
+      setMusicStatus(`找到 ${list.length} 首，点一首试听并截取片段`, 'hint');
+    }
+  } catch (error) {
+    if (seq !== musicSearchSeq) return;
+    console.error('音乐搜索失败:', error);
+    musicSearchResults = [];
+    renderMusicResults([]);
+    setMusicStatus(error.message || '搜索失败，请稍后重试', 'error');
+  } finally {
+    if (seq === musicSearchSeq && searchBtn) searchBtn.disabled = false;
+  }
+}
+
+function renderMusicResults(list) {
+  const resultsEl = document.getElementById('music-results');
+  if (!resultsEl) return;
+  resultsEl.innerHTML = '';
+
+  list.forEach((song, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'music-result';
+    button.dataset.index = String(index);
+    const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+    button.innerHTML = `
+      ${coverUrl ? `<img class="music-cover" src="${coverUrl}" alt="" loading="lazy">` : '<span class="music-cover music-cover-empty"><i class="fa fa-music"></i></span>'}
+      <span class="music-result-meta">
+        <span class="music-result-title">${escapeHtml(song.name || '未知歌曲')}</span>
+        <span class="music-result-artist">${escapeHtml(song.artist || '未知歌手')}${song.album ? ` · ${escapeHtml(song.album)}` : ''}</span>
+      </span>
+      <i class="fa fa-check music-result-check" aria-hidden="true"></i>
+    `;
+    const coverImg = button.querySelector('img.music-cover');
+    if (coverImg) {
+      coverImg.addEventListener('error', () => {
+        coverImg.style.display = 'none';
+      }, { once: true });
+    }
+    button.addEventListener('click', () => selectMusicResult(index));
+    resultsEl.appendChild(button);
+  });
+}
+
+function updateMusicResultSelection(index) {
+  document.querySelectorAll('.music-result').forEach((el, i) => {
+    el.classList.toggle('selected', i === index);
+  });
+}
+
+function renderMusicEditorLoading(song) {
+  const editor = document.getElementById('music-editor');
+  if (!editor) return;
+  editor.classList.remove('hidden');
+  const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+  editor.innerHTML = `
+    <div class="music-now">
+      ${coverUrl ? `<img class="music-now-cover" src="${coverUrl}" alt="">` : '<span class="music-now-cover music-cover-empty"><i class="fa fa-music"></i></span>'}
+      <div class="music-now-meta">
+        <div class="music-now-title">${escapeHtml(song.name || '未知歌曲')}</div>
+        <div class="music-now-artist">${escapeHtml(song.artist || '未知歌手')}</div>
+      </div>
+    </div>
+    <p class="music-editor-note"><i class="fa fa-spinner fa-spin"></i> 正在获取试听链接…</p>
+  `;
+  const confirmBtn = document.getElementById('music-confirm-btn');
+  if (confirmBtn) confirmBtn.disabled = true;
+}
+
+function renderMusicEditorError(message) {
+  const editor = document.getElementById('music-editor');
+  if (!editor) return;
+  const note = editor.querySelector('.music-editor-note');
+  if (note) note.innerHTML = `<i class="fa fa-exclamation-circle"></i> ${escapeHtml(message)}`;
+  const confirmBtn = document.getElementById('music-confirm-btn');
+  if (confirmBtn) confirmBtn.disabled = true;
+}
+
+async function selectMusicResult(index) {
+  const song = musicSearchResults[index];
+  if (!song) return;
+
+  closeChatAudioPreview();
+  musicSelectedDraft = {
+    ...song,
+    start: 0,
+    end: 30,
+    totalDuration: 0,
+    previewUrl: ''
+  };
+  updateMusicResultSelection(index);
+  renderMusicEditorLoading(song);
+
+  const seq = ++musicResolveSeq;
+  try {
+    const data = await resolveMusicUrl(song.id);
+    if (seq !== musicResolveSeq || !musicSelectedDraft || musicSelectedDraft.id !== song.id) return;
+
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    musicPreviewAudio = audio;
+    musicSelectedDraft.previewUrl = data.url;
+
+    const fallbackDuration = data.size && data.br
+      ? Math.max(5, Math.round(data.size * 8 / (data.br * 1000)))
+      : 240;
+
+    let settled = false;
+    const finishLoading = (rawDuration, failed = false) => {
+      if (settled || seq !== musicResolveSeq) return;
+      settled = true;
+      if (!musicSelectedDraft || musicSelectedDraft.id !== song.id) return;
+
+      if (failed || (rawDuration !== fallbackDuration && (!Number.isFinite(rawDuration) || rawDuration <= 0))) {
+        renderMusicEditorError('试听加载失败，换一首歌试试');
+        return;
+      }
+
+      const total = Math.max(1, Math.floor(Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : fallbackDuration));
+      musicSelectedDraft.totalDuration = total;
+      musicSelectedDraft.start = 0;
+      musicSelectedDraft.end = Math.min(30, total);
+      renderMusicEditorReady(song);
+    };
+
+    audio.addEventListener('loadedmetadata', () => finishLoading(audio.duration), { once: true });
+    audio.addEventListener('error', () => finishLoading(0, true), { once: true });
+    audio.src = data.url;
+    audio.load();
+    setTimeout(() => finishLoading(fallbackDuration), 6000);
+  } catch (error) {
+    if (seq !== musicResolveSeq) return;
+    console.error('获取试听链接失败:', error);
+    renderMusicEditorError(error.message || '这首歌暂时没有可用音源，换一首试试');
+  }
+}
+
+function renderMusicEditorReady(song) {
+  const draft = musicSelectedDraft;
+  const editor = document.getElementById('music-editor');
+  if (!draft || !editor) return;
+
+  const total = Math.max(1, Math.floor(draft.totalDuration));
+  const minClip = Math.min(5, total);
+  draft.start = Math.max(0, Math.min(Math.floor(draft.start), total - minClip));
+  draft.end = Math.max(draft.start + minClip, Math.min(Math.floor(draft.end), total));
+  const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+
+  editor.innerHTML = `
+    <div class="music-now">
+      ${coverUrl ? `<img class="music-now-cover" src="${coverUrl}" alt="">` : '<span class="music-now-cover music-cover-empty"><i class="fa fa-music"></i></span>'}
+      <div class="music-now-meta">
+        <div class="music-now-title">${escapeHtml(song.name || '未知歌曲')}</div>
+        <div class="music-now-artist">${escapeHtml(song.artist || '未知歌手')} · 全长 ${formatMusicTime(total)}</div>
+      </div>
+    </div>
+    <div class="music-clip-box">
+      <div class="music-clip-head">
+        <span><i class="fa fa-scissors"></i> 截取片段</span>
+        <strong id="music-clip-range-label"></strong>
+      </div>
+      <div class="music-slider-group">
+        <div class="music-slider-label"><span>开始时间</span><span id="music-start-label"></span></div>
+        <input type="range" id="music-start-range" class="chat-speed-slider music-range" min="0" max="0" step="1" aria-label="片段开始时间">
+      </div>
+      <div class="music-slider-group">
+        <div class="music-slider-label"><span>结束时间</span><span id="music-end-label"></span></div>
+        <input type="range" id="music-end-range" class="chat-speed-slider music-range" min="0" max="${total}" step="1" aria-label="片段结束时间">
+      </div>
+    </div>
+    <div class="music-preview-row">
+      <button type="button" id="music-preview-btn" class="music-preview-btn"><i class="fa fa-play"></i> 试听片段</button>
+      <span class="music-preview-hint">试听只会播放选中的一段</span>
+    </div>
+  `;
+
+  const startRange = document.getElementById('music-start-range');
+  const endRange = document.getElementById('music-end-range');
+
+  const applyClipChange = (restartPlayback) => {
+    if (draft.end > total) draft.end = total;
+    if (draft.end < draft.start + minClip) draft.end = Math.min(total, draft.start + minClip);
+    updateMusicClipUI(total, minClip);
+    if (restartPlayback && musicPreviewAudio) {
+      try { musicPreviewAudio.currentTime = draft.start; } catch (e) {}
+    }
+  };
+
+  startRange.addEventListener('input', () => {
+    const value = Math.max(0, Math.floor(Number(startRange.value) || 0));
+    draft.start = Math.min(value, Math.max(0, total - minClip));
+    if (draft.end < draft.start + minClip) {
+      draft.end = Math.min(total, draft.start + minClip);
+    }
+    applyClipChange(true);
+  });
+
+  endRange.addEventListener('input', () => {
+    const minEnd = Math.min(total, draft.start + minClip);
+    const value = Math.max(minEnd, Math.floor(Number(endRange.value) || 0));
+    draft.end = Math.min(total, value);
+    applyClipChange(true);
+  });
+
+  document.getElementById('music-preview-btn').addEventListener('click', toggleMusicPreview);
+
+  if (musicPreviewAudio) {
+    musicPreviewAudio.addEventListener('timeupdate', () => {
+      if (!musicPreviewAudio || musicPreviewAudio.paused || !musicSelectedDraft) return;
+      const currentDraft = musicSelectedDraft;
+      if (musicPreviewAudio.currentTime >= currentDraft.end - 0.05) {
+        musicPreviewAudio.pause();
+        try { musicPreviewAudio.currentTime = currentDraft.start; } catch (e) {}
+        musicPreviewPlaying = false;
+        const btn = document.getElementById('music-preview-btn');
+        if (btn) btn.innerHTML = '<i class="fa fa-play"></i> 试听片段';
+      }
+    });
+    musicPreviewAudio.addEventListener('ended', () => {
+      musicPreviewPlaying = false;
+      const btn = document.getElementById('music-preview-btn');
+      if (btn) btn.innerHTML = '<i class="fa fa-play"></i> 试听片段';
+    });
+  }
+
+  updateMusicClipUI(total, minClip);
+  const confirmBtn = document.getElementById('music-confirm-btn');
+  if (confirmBtn) confirmBtn.disabled = false;
+}
+
+function updateMusicClipUI(total, minClip) {
+  const draft = musicSelectedDraft;
+  if (!draft) return;
+  const startRange = document.getElementById('music-start-range');
+  const endRange = document.getElementById('music-end-range');
+  if (startRange) {
+    startRange.max = String(Math.max(0, total - minClip));
+    startRange.value = String(draft.start);
+  }
+  if (endRange) {
+    endRange.min = String(Math.min(total, draft.start + minClip));
+    endRange.max = String(total);
+    endRange.value = String(draft.end);
+  }
+  const startLabel = document.getElementById('music-start-label');
+  const endLabel = document.getElementById('music-end-label');
+  const rangeLabel = document.getElementById('music-clip-range-label');
+  if (startLabel) startLabel.textContent = formatMusicTime(draft.start);
+  if (endLabel) endLabel.textContent = formatMusicTime(draft.end);
+  if (rangeLabel) rangeLabel.textContent = `${formatMusicTime(draft.start)} – ${formatMusicTime(draft.end)} · ${Math.max(1, Math.round(draft.end - draft.start))} 秒`;
+}
+
+function toggleMusicPreview() {
+  const draft = musicSelectedDraft;
+  const audio = musicPreviewAudio;
+  if (!draft || !audio) return;
+
+  if (!audio.paused) {
+    audio.pause();
+    musicPreviewPlaying = false;
+    const btn = document.getElementById('music-preview-btn');
+    if (btn) btn.innerHTML = '<i class="fa fa-play"></i> 试听片段';
+    return;
+  }
+
+  try { audio.currentTime = draft.start; } catch (e) {}
+  const btn = document.getElementById('music-preview-btn');
+  audio.play().then(() => {
+    musicPreviewPlaying = true;
+    if (btn) btn.innerHTML = '<i class="fa fa-pause"></i> 暂停试听';
+  }).catch(() => {
+    musicPreviewPlaying = false;
+    if (btn) btn.innerHTML = '<i class="fa fa-play"></i> 试听片段';
+    showToast('试听加载失败，换一首试试', 'warning');
+  });
+}
+
+function confirmMusicSelection() {
+  const draft = musicSelectedDraft;
+  if (!draft || !draft.id) {
+    showToast('先搜索并选择一首歌', 'warning');
+    return;
+  }
+  if (!draft.previewUrl) {
+    showToast('这首歌的试听还没准备好，稍等一下', 'warning');
+    return;
+  }
+  if (!(draft.end - draft.start >= 1)) {
+    showToast('片段太短了，拉长一点吧', 'warning');
+    return;
+  }
+
+  const music = {
+    id: String(draft.id),
+    name: draft.name || '已选歌曲',
+    artist: draft.artist || '',
+    album: draft.album || '',
+    pic_id: draft.pic_id || '',
+    start: Math.round(draft.start),
+    end: Math.round(draft.end),
+    duration: Math.round(draft.totalDuration || 0)
+  };
+
+  closeChatAudioPreview();
+  musicSelectedDraft = null;
+  stateManager.set('music', music);
+
+  showUserMessage(`选择音乐：《${music.name}》${music.artist ? ` - ${music.artist}` : ''}（${formatMusicTime(music.start)} - ${formatMusicTime(music.end)}）`);
+  showBotMessage('音乐选好啦！接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
 }
 
 function showColorOptions() {
@@ -827,6 +1267,7 @@ window.confirmTexts = function() {
 };
 
 window.goToResult = function() {
+  closeChatAudioPreview();
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('result-panel').classList.remove('hidden');
   renderResultSummary();
@@ -840,10 +1281,15 @@ function renderResultSummary() {
   const anim = ANIMATIONS.find(a => a.value === stateManager.get('selectedAnimation'));
   const density = DENSITY_OPTIONS.find(d => d.value === stateManager.get('density'));
   const count = (stateManager.get('floatTexts') || []).length;
+  const music = stateManager.get('music');
+  const musicValue = isValidMusicConfig(music)
+    ? `${music.name || '已选歌曲'}（${formatMusicTime(music.start)}-${formatMusicTime(music.end)}）`
+    : '未选择';
 
   const items = [
     { icon: 'fa-heart', label: '祝福对象', value: stateManager.get('friendName') || '亲爱的' },
     { icon: 'fa-picture-o', label: '背景照片', value: `${stateManager.get('images').length} 张` },
+    { icon: 'fa-music', label: '背景音乐', value: musicValue },
     { icon: 'fa-paint-brush', label: '主题色', value: color?.name || '随机' },
     { icon: 'fa-font', label: '字体', value: font?.name || '清新圆体' },
     { icon: 'fa-magic', label: '动画', value: anim?.name || '飘升' },
@@ -893,33 +1339,159 @@ function hideActionMenu() {
   document.getElementById('action-sub-container').classList.remove('show');
 }
 
+function isValidMusicConfig(music) {
+  if (!music || typeof music !== 'object') return false;
+  if (!/^\d{1,20}$/.test(String(music.id || ''))) return false;
+  const start = Number(music.start);
+  const end = Number(music.end);
+  return Number.isFinite(start) && Number.isFinite(end) && end > start;
+}
+
+function getMusicClip(music) {
+  let start = Math.max(0, Number(music.start) || 0);
+  let end = Number(music.end) || 0;
+  if (!Number.isFinite(end) || end <= start) end = start + 30;
+  return { start, end };
+}
+
 function updateMusicUI(playing) {
-  const icon = document.querySelector('#music-toggle i');
-  const btn = document.querySelector('#music-toggle');
+  const actionIcon = document.querySelector('#music-toggle i');
+  const actionBtn = document.getElementById('music-toggle');
+  const playIcon = document.querySelector('#play-music i');
+  const playBtn = document.getElementById('play-music');
+
   if (playing) {
-    if (icon) icon.className = 'fa fa-pause text-primary text-xl';
-    if (btn) btn.classList.add('music-pulse');
+    if (actionIcon) actionIcon.className = 'fa fa-pause text-primary text-xl';
+    if (actionBtn) actionBtn.classList.add('music-pulse');
+    if (playIcon) playIcon.className = 'fa fa-pause';
+    if (playBtn) playBtn.title = '暂停音乐';
   } else {
-    if (icon) icon.className = 'fa fa-music text-primary text-xl';
-    if (btn) btn.classList.remove('music-pulse');
+    if (actionIcon) actionIcon.className = 'fa fa-music text-primary text-xl';
+    if (actionBtn) actionBtn.classList.remove('music-pulse');
+    if (playIcon) playIcon.className = 'fa fa-music';
+    if (playBtn) playBtn.title = '播放音乐';
   }
   isMusicPlaying = playing;
 }
 
-function tryPlayMusic() {
-  bgMusic.play().then(() => {
-    updateMusicUI(true);
-    showToast('背景音乐已播放', 'success');
-  }).catch(() => {
-    updateMusicUI(false);
-    showToast('点击屏幕后才能播放音乐', 'warning');
-    document.body.addEventListener('click', () => {
-      bgMusic.play().then(() => updateMusicUI(true)).catch(() => {});
-    }, { once: true });
+function resetBackgroundMusic() {
+  musicLoadToken++;
+  musicReady = false;
+  activeMusicClip = null;
+  bgMusic.pause();
+  bgMusic.removeAttribute('src');
+  try { bgMusic.load(); } catch (e) {}
+  updateMusicUI(false);
+}
+
+function loadAudioTrack(url, startTime) {
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const cleanup = () => {
+      bgMusic.removeEventListener('loadedmetadata', onLoaded);
+      bgMusic.removeEventListener('error', onError);
+      if (timer) clearTimeout(timer);
+    };
+    const onLoaded = () => {
+      cleanup();
+      try {
+        const maxStart = Number.isFinite(bgMusic.duration) ? Math.max(0, bgMusic.duration - 0.2) : startTime;
+        bgMusic.currentTime = Math.min(Math.max(0, startTime), maxStart);
+      } catch (e) {}
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('音频加载失败'));
+    };
+
+    bgMusic.addEventListener('loadedmetadata', onLoaded, { once: true });
+    bgMusic.addEventListener('error', onError, { once: true });
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('音频加载超时'));
+    }, 12000);
+
+    bgMusic.src = url;
+    bgMusic.load();
   });
 }
 
+function enforceMusicClip() {
+  if (!activeMusicClip || !bgMusic.src || bgMusic.paused) return;
+  if (!Number.isFinite(bgMusic.currentTime)) return;
+  const { start, end } = activeMusicClip;
+  if (bgMusic.currentTime >= end || bgMusic.currentTime < start - 0.6) {
+    try { bgMusic.currentTime = start; } catch (e) {}
+    if (isMusicPlaying) {
+      bgMusic.play().catch(() => {});
+    }
+  }
+}
+
+async function playSelectedMusic() {
+  const music = stateManager.get('music');
+  if (!isValidMusicConfig(music)) {
+    updateMusicUI(false);
+    return false;
+  }
+
+  const token = ++musicLoadToken;
+  musicReady = false;
+  activeMusicClip = getMusicClip(music);
+
+  try {
+    const data = await resolveMusicUrl(String(music.id));
+    if (token !== musicLoadToken) return false;
+    if (!data || !data.url) throw new Error('没有可用音源');
+    await loadAudioTrack(data.url, activeMusicClip.start);
+    if (token !== musicLoadToken) return false;
+    musicReady = true;
+    return await tryPlayMusic({ silent: false });
+  } catch (error) {
+    if (token !== musicLoadToken) return false;
+    console.error('背景音乐加载失败:', error);
+    updateMusicUI(false);
+    showToast('背景音乐加载失败，可以继续观看或稍后再试', 'warning');
+    return false;
+  }
+}
+
+async function tryPlayMusic(options = {}) {
+  const music = stateManager.get('music');
+  if (!isValidMusicConfig(music)) {
+    updateMusicUI(false);
+    if (!options.silent) showToast('这次祝福没有选择音乐', 'info');
+    return false;
+  }
+  if (!musicReady) {
+    return playSelectedMusic();
+  }
+
+  try {
+    await bgMusic.play();
+    updateMusicUI(true);
+    if (!options.silent) showToast('背景音乐已播放', 'success');
+    return true;
+  } catch (error) {
+    updateMusicUI(false);
+    if (!options.silent) {
+      showToast('点一下页面就能播放音乐', 'warning');
+      document.body.addEventListener('click', () => {
+        if (!isMusicPlaying && stateManager.get('isPlaying')) {
+          tryPlayMusic({ silent: true });
+        }
+      }, { once: true });
+    }
+    return false;
+  }
+}
+
 function toggleBackgroundMusic() {
+  if (!isValidMusicConfig(stateManager.get('music'))) {
+    showToast('这次祝福没有选择音乐', 'info');
+    return;
+  }
   if (isMusicPlaying) {
     bgMusic.pause();
     updateMusicUI(false);
@@ -932,6 +1504,7 @@ function toggleBackgroundMusic() {
 function startPlay() {
   stateManager.set('isPlaying', true);
   applyTheme(stateManager.get('theme'));
+  resetBackgroundMusic();
   const playArea = document.getElementById('play-area');
   playArea.classList.remove('hidden');
   document.getElementById('control-panel').classList.add('hidden');
@@ -947,11 +1520,8 @@ function startPlay() {
 
   createImageCarousel(stateManager.get('images'), stateManager.get('duration'));
 
-  if (!isMusicPlaying) {
-    toggleBackgroundMusic();
-  }
-
   const startExperience = () => {
+    playSelectedMusic();
     startFloatAnimation(stateManager.getAll());
     if (stateManager.get('theme') === 'christmas') {
       startTextTree(stateManager.getAll(), {
@@ -971,6 +1541,7 @@ function startPlay() {
 
 function stopPlay() {
   stateManager.set('isPlaying', false);
+  resetBackgroundMusic();
   document.getElementById('play-area').classList.add('hidden');
   document.getElementById('play-area').classList.remove('force-fullscreen');
   document.getElementById('control-panel').classList.remove('hidden');
@@ -1033,17 +1604,15 @@ function restart() {
   clearLocalBackup();
   stopFloatAnimation();
   stopImageCarousel();
+  closeChatAudioPreview();
+  resetBackgroundMusic();
 
   document.getElementById('chat-panel').classList.add('hidden');
   document.getElementById('control-panel').classList.remove('hidden');
   document.getElementById('result-panel').classList.add('hidden');
-  
-  if (isMusicPlaying) {
-    toggleBackgroundMusic();
-  }
-  
+
   currentChatStage = CHAT_STAGES.START;
-  
+
   stateManager.set('uploadedFileHashes', []);
 }
 

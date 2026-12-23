@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG } from './config.js?v=20261225';
+import { DEFAULT_CONFIG } from './config.js?v=2026122403';
 
 function createDefaultState() {
   return {
@@ -6,6 +6,7 @@ function createDefaultState() {
     images: [...DEFAULT_CONFIG.images],
     floatTexts: [...DEFAULT_CONFIG.floatTexts],
     uploadedFileHashes: [...DEFAULT_CONFIG.uploadedFileHashes],
+    music: DEFAULT_CONFIG.music ? { ...DEFAULT_CONFIG.music } : null,
     currentStep: 1,
     shareId: '',
     isSharedPlay: false,

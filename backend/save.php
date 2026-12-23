@@ -91,6 +91,18 @@ function validateId($id) {
     return preg_match('/^[a-zA-Z0-9]{6,12}$/', $id);
 }
 
+function cutText($value, $maxLength, $fallback = '') {
+    if (!is_string($value) || $value === '') return $fallback;
+    if (function_exists('mb_substr')) {
+        return mb_substr($value, 0, $maxLength, 'UTF-8');
+    }
+    $chars = preg_split('//u', $value, -1, PREG_SPLIT_NO_EMPTY);
+    if (is_array($chars)) {
+        return implode('', array_slice($chars, 0, $maxLength));
+    }
+    return substr($value, 0, $maxLength);
+}
+
 function cleanupExpiredFiles($path, $expireTime) {
     $files = glob($path . '*.json');
     if (!$files) return;
@@ -193,8 +205,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'duration' => (isset($in['duration']) && is_numeric($in['duration'])) ? (int)$in['duration'] : 4,
         'density' => (isset($in['density']) && is_string($in['density'])) ? $in['density'] : 'medium',
         'floatTexts' => [],
-        'theme' => (isset($in['theme']) && $in['theme'] === 'christmas') ? 'christmas' : ''
+        'theme' => (isset($in['theme']) && $in['theme'] === 'christmas') ? 'christmas' : '',
+        'music' => null
     ];
+
+    if (isset($in['music']) && is_array($in['music'])) {
+        $music = $in['music'];
+        $musicId = isset($music['id']) && is_scalar($music['id']) ? (string)$music['id'] : '';
+        if (preg_match('/^\d{1,20}$/', $musicId)) {
+            $start = isset($music['start']) && is_numeric($music['start']) ? max(0, (int)$music['start']) : 0;
+            $end = isset($music['end']) && is_numeric($music['end']) ? (int)$music['end'] : 0;
+            if ($end > $start) {
+                $end = min($end, $start + 300);
+                $cleanConfig['music'] = [
+                    'id' => $musicId,
+                    'name' => cutText(isset($music['name']) ? $music['name'] : '', 60, '已选歌曲'),
+                    'artist' => cutText(isset($music['artist']) ? $music['artist'] : '', 60, ''),
+                    'album' => cutText(isset($music['album']) ? $music['album'] : '', 60, ''),
+                    'pic_id' => substr(preg_replace('/[^0-9]/', '', isset($music['pic_id']) && is_scalar($music['pic_id']) ? (string)$music['pic_id'] : ''), 0, 30),
+                    'start' => $start,
+                    'end' => $end,
+                    'duration' => isset($music['duration']) && is_numeric($music['duration']) ? max(0, (int)$music['duration']) : 0
+                ];
+            }
+        }
+    }
 
     if (isset($in['images']) && is_array($in['images'])) {
         foreach ($in['images'] as $img) {

@@ -1,4 +1,4 @@
-import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getColorOptions } from './config.js?v=20261225';
+import { COLORS, ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getColorOptions } from './config.js?v=2026122403';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;
