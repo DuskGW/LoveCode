@@ -1341,6 +1341,27 @@ body.christmas-mode #snow-canvas { display: block; }
 .music-preview-btn:hover { background: var(--brand-soft); }
 .music-preview-hint { color: var(--faint); font-size: 0.71rem; line-height: 1.4; }
 
+.music-skip-btn {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.62rem 0.9rem;
+  border: 1.5px solid var(--field-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.music-skip-btn:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
 .music-source-note {
   margin-top: 0.55rem;
   color: var(--faint);

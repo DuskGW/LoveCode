@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122403';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122403';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122403';
-import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122403';
-import { initSnow } from './snow.js?v=2026122403';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122403';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122403';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122404';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122404';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122404';
+import { COLORS, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getColorOptions } from './config.js?v=2026122404';
+import { initSnow } from './snow.js?v=2026122404';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122404';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122404';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -646,6 +646,7 @@ function showMusicOptions() {
       <div id="music-results" class="music-results"></div>
       <div id="music-editor" class="music-editor hidden"></div>
       <button id="music-confirm-btn" class="chat-choice w-full chat-action-spaced" type="button" disabled>用这首歌，继续下一步</button>
+      <button id="music-skip-btn" class="music-skip-btn" type="button">不用音乐，继续下一步</button>
       <p class="music-source-note">音乐来自网易云音乐，通过开源 music-api 解析，仅用于个人祝福页试听</p>
     </div>
   `;
@@ -666,6 +667,7 @@ function showMusicOptions() {
     });
   });
   document.getElementById('music-confirm-btn').addEventListener('click', confirmMusicSelection);
+  document.getElementById('music-skip-btn').addEventListener('click', skipMusicSelection);
 
   // 进入这一步先展示一首热门歌，省得面对空白列表；搜索框随时可以换关键词
   searchMusicStage('告白气球', { silentInput: true });
@@ -1003,6 +1005,16 @@ function confirmMusicSelection() {
 
   showUserMessage(`选择音乐：《${music.name}》${music.artist ? ` - ${music.artist}` : ''}（${formatMusicTime(music.start)} - ${formatMusicTime(music.end)}）`);
   showBotMessage('音乐选好啦！接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
+}
+
+function skipMusicSelection() {
+  closeChatAudioPreview();
+  musicSelectedDraft = null;
+  musicSearchSeq++;
+  stateManager.set('music', null);
+  updateMusicUI(false);
+  showUserMessage('这次不加背景音乐');
+  showBotMessage('好呀，那就不放音乐，接下来选择飘字的颜色主题吧~', CHAT_STAGES.COLOR);
 }
 
 function showColorOptions() {
@@ -1359,6 +1371,9 @@ function updateMusicUI(playing) {
   const actionBtn = document.getElementById('music-toggle');
   const playIcon = document.querySelector('#play-music i');
   const playBtn = document.getElementById('play-music');
+  const hasMusic = isValidMusicConfig(stateManager.get('music'));
+  if (actionBtn) actionBtn.style.display = hasMusic ? '' : 'none';
+  if (playBtn) playBtn.style.display = hasMusic ? '' : 'none';
 
   if (playing) {
     if (actionIcon) actionIcon.className = 'fa fa-pause text-primary text-xl';
