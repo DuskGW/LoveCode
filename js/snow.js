@@ -23,9 +23,9 @@ export function initSnow() {
   function makeFlake() {
     const crystal = Math.random() < 0.18;
     const colorRoll = Math.random();
-    const color = colorRoll < 0.12
-      ? '218, 186, 116'    // 香槟金
-      : (colorRoll < 0.55 ? '150, 178, 212' : '180, 202, 228');
+    const rgb = colorRoll < 0.12
+      ? 'rgb(218, 186, 116)'    // 香槟金
+      : (colorRoll < 0.55 ? 'rgb(150, 178, 212)' : 'rgb(180, 202, 228)');
 
     return {
       x: Math.random() * width,
@@ -38,7 +38,7 @@ export function initSnow() {
       swaySpeed: rand(0.3, 0.9),
       alpha: crystal ? rand(0.35, 0.6) : rand(0.4, 0.85),
       crystal,
-      color
+      rgb
     };
   }
 
@@ -46,51 +46,53 @@ export function initSnow() {
     const flicker = 0.75 + 0.25 * Math.sin(time * 0.002 + f.phase);
     const alpha = f.alpha * flicker;
 
-    ctx.save();
-    ctx.translate(f.x, f.y);
-
-    if (f.crystal) {
-      ctx.rotate(f.phase * 0.6);
-      ctx.strokeStyle = `rgba(${f.color}, ${alpha})`;
-      ctx.lineWidth = 1.1;
-      ctx.lineCap = 'round';
-      const r = f.r;
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(-r, 0);
-        ctx.lineTo(r, 0);
-        ctx.moveTo(r * 0.55, 0);
-        ctx.lineTo(r * 0.3, -r * 0.35);
-        ctx.moveTo(r * 0.55, 0);
-        ctx.lineTo(r * 0.3, r * 0.35);
-        ctx.moveTo(-r * 0.55, 0);
-        ctx.lineTo(-r * 0.3, -r * 0.35);
-        ctx.moveTo(-r * 0.55, 0);
-        ctx.lineTo(-r * 0.3, r * 0.35);
-        ctx.stroke();
-        ctx.rotate(Math.PI / 3);
-      }
-    } else {
+    if (!f.crystal) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = f.rgb;
       ctx.beginPath();
-      ctx.arc(0, 0, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${f.color}, ${alpha})`;
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
+      return;
     }
 
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.phase * 0.6);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = f.rgb;
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    const r = f.r;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.moveTo(r * 0.55, 0);
+      ctx.lineTo(r * 0.3, -r * 0.35);
+      ctx.moveTo(r * 0.55, 0);
+      ctx.lineTo(r * 0.3, r * 0.35);
+      ctx.moveTo(-r * 0.55, 0);
+      ctx.lineTo(-r * 0.3, -r * 0.35);
+      ctx.moveTo(-r * 0.55, 0);
+      ctx.lineTo(-r * 0.3, r * 0.35);
+      ctx.stroke();
+      ctx.rotate(Math.PI / 3);
+    }
     ctx.restore();
   }
 
   function resize() {
     width = window.innerWidth;
     height = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const count = Math.min(110, Math.max(38, Math.round((width * height) / 14000)));
+    const count = Math.min(64, Math.max(26, Math.round((width * height) / 22000)));
     flakes = Array.from({ length: count }, makeFlake);
 
     if (reduceMotion) drawStatic();
@@ -135,6 +137,10 @@ export function initSnow() {
 
   return () => {
     if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
     window.removeEventListener('resize', resize);
+    ctx.clearRect(0, 0, width, height);
+    flakes = [];
+    canvas.dataset.ready = '';
   };
 }

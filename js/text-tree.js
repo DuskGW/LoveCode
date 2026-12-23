@@ -3,7 +3,7 @@
  * 飘出的祝福文字被圣诞树吸引，沿光轨飞入，从树底到树顶一圈圈堆积成树；
  * 成树后缓慢自转，点击树或控制条上的树按钮可散成星河，再重新聚成树。
  */
-import { FONT_STYLES } from './config.js?v=2026122412';
+import { FONT_STYLES } from './config.js?v=2026122413';
 
 const XMAS_PALETTE = [
   { bg: '#C9403A', fg: '#FFF8EC', glow: 'rgba(201,64,58,0.6)' },
@@ -48,6 +48,16 @@ let lights = [];
 let galaxyDust = [];
 let sparkles = [];
 
+const SPRITE_SCALE = 2;
+const STAR_BASE_R = 16;
+let pillSprites = new Map();
+let starGlowSprite = null;
+let baseBackdropSprite = null;
+let treeAuraGradient = null;
+let captionCache = new Map();
+let galaxyWideGlow = null;
+let galaxyCoreGlow = null;
+
 let mode = 'idle'; // idle | growing | tree | galaxy
 let vt = 0;
 let lastTs = 0;
@@ -81,15 +91,55 @@ function sizeFactor() {
   return clamp(layout.R / 145, 0.7, 1.25);
 }
 
-function roundRect(x, y, w, h, r) {
+function roundRectOn(c, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
+  c.beginPath();
+  c.moveTo(x + rr, y);
+  c.arcTo(x + w, y, x + w, y + h, rr);
+  c.arcTo(x + w, y + h, x, y + h, rr);
+  c.arcTo(x, y + h, x, y, rr);
+  c.arcTo(x, y, x + w, y, rr);
+  c.closePath();
+}
+
+function roundRect(x, y, w, h, r) {
+  roundRectOn(ctx, x, y, w, h, r);
+}
+
+function makeRadialGlow(stops) {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const s = c.getContext('2d');
+  const g = s.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  stops.forEach(([offset, color]) => g.addColorStop(offset, color));
+  s.fillStyle = g;
+  s.beginPath();
+  s.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  s.fill();
+  return c;
+}
+
+function resetRenderCaches() {
+  pillSprites = new Map();
+  starGlowSprite = null;
+  treeAuraGradient = null;
+  captionCache = new Map();
+  baseBackdropSprite = buildBaseBackdropSprite();
+}
+
+function drawStarPath(c, r) {
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.46;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (i === 0) c.moveTo(px, py);
+    else c.lineTo(px, py);
+  }
+  c.closePath();
 }
 
 function computeLayout() {
@@ -110,7 +160,7 @@ function computeLayout() {
 
 function resizeCanvas() {
   if (!canvas || !ctx) return;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   W = window.innerWidth;
   H = window.innerHeight;
   canvas.width = Math.floor(W * dpr);
@@ -119,9 +169,62 @@ function resizeCanvas() {
   canvas.style.height = `${H}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   computeLayout();
+  resetRenderCaches();
   buildLights();
   buildGalaxyDust();
+  if (nodes.length) prewarmPillSprites();
   if (mode !== 'idle') draw();
+}
+
+function prewarmPillSprites() {
+  for (const node of nodes) getPillSprite(node);
+}
+
+function getPillSprite(node) {
+  const key = `${node.text}|${node.paletteIndex}`;
+  let sprite = pillSprites.get(key);
+  if (sprite) return sprite;
+
+  const sf = sizeFactor();
+  const pal = XMAS_PALETTE[node.paletteIndex % XMAS_PALETTE.length];
+  const fontPxBase = Math.max(8.5, 10.5 * sf);
+  const padXBase = 5.6 * sf;
+  const pillHBase = Math.max(12, 18.5 * sf);
+  const textWBase = Math.min(node.textWidthRatio * fontPxBase, 90 * sf);
+  const pillWBase = textWBase + padXBase * 2;
+  const blur = 8 * sf;
+  const margin = Math.ceil(blur * 1.8 + 4);
+  const w = pillWBase + margin * 2;
+  const h = pillHBase + margin * 2;
+
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w * SPRITE_SCALE));
+  c.height = Math.max(1, Math.ceil(h * SPRITE_SCALE));
+  const s = c.getContext('2d');
+  if (!s) return { canvas: c, w, h, margin };
+
+  s.setTransform(SPRITE_SCALE, 0, 0, SPRITE_SCALE, 0, 0);
+  s.save();
+  s.shadowColor = pal.glow;
+  s.shadowBlur = blur;
+  s.fillStyle = pal.bg;
+  roundRectOn(s, margin, margin, pillWBase, pillHBase, pillHBase / 2);
+  s.fill();
+  s.shadowBlur = 0;
+  s.shadowColor = 'transparent';
+  s.strokeStyle = 'rgba(255,255,255,0.3)';
+  s.lineWidth = Math.max(0.6, 0.8 * sf);
+  s.stroke();
+  s.fillStyle = pal.fg;
+  s.font = `600 ${fontPxBase}px ${fontFamily}`;
+  s.textAlign = 'center';
+  s.textBaseline = 'middle';
+  s.fillText(node.text, margin + pillWBase / 2, margin + pillHBase / 2 + 0.6, textWBase);
+  s.restore();
+
+  sprite = { canvas: c, w, h, margin };
+  pillSprites.set(key, sprite);
+  return sprite;
 }
 
 function buildLights() {
@@ -520,36 +623,12 @@ function updateSparkles(dt) {
 
 function drawPill(node, x, y, scale, alpha, depth = 0.5) {
   if (alpha <= 0.015 || scale <= 0.05) return;
-  const sf = sizeFactor();
-  const pal = XMAS_PALETTE[node.paletteIndex % XMAS_PALETTE.length];
-  const fontPx = Math.max(8.5, 10.5 * sf) * scale;
-  const padX = 5.6 * sf * scale;
-  const pillH = Math.max(12, 18.5 * sf) * scale;
-  ctx.font = `600 ${fontPx}px ${fontFamily}`;
-  const textW = Math.min(node.textWidthRatio * fontPx, 90 * sf * scale);
-  const pillW = textW + padX * 2;
-  const x0 = x - pillW / 2;
-  const y0 = y - pillH / 2;
-
-  ctx.save();
+  const sprite = getPillSprite(node);
   ctx.globalAlpha = clamp(alpha * (depth < -0.15 ? 0.86 : 1), 0, 1);
-  if (depth > -0.05) {
-    ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 8 * sf * scale;
-  }
-  ctx.fillStyle = pal.bg;
-  roundRect(x0, y0, pillW, pillH, pillH / 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = Math.max(0.6, 0.8 * sf * scale);
-  ctx.stroke();
-  ctx.fillStyle = pal.fg;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(node.text, x, y + 0.6 * scale, textW);
-  ctx.restore();
+  const dw = sprite.w * scale;
+  const dh = sprite.h * scale;
+  ctx.drawImage(sprite.canvas, x - dw / 2, y - dh / 2, dw, dh);
+  ctx.globalAlpha = 1;
 }
 
 function drawFlightTrail(node, origin, target, u) {
@@ -576,21 +655,54 @@ function drawFlightTrail(node, origin, target, u) {
   ctx.restore();
 }
 
+function getStarGlowSprite() {
+  if (starGlowSprite) return starGlowSprite;
+  const extent = STAR_BASE_R * 6;
+  const size = extent * 2;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(size * SPRITE_SCALE);
+  c.height = Math.ceil(size * SPRITE_SCALE);
+  const s = c.getContext('2d');
+  if (!s) return null;
+  s.setTransform(SPRITE_SCALE, 0, 0, SPRITE_SCALE, 0, 0);
+
+  const glow = s.createRadialGradient(extent, extent, 0, extent, extent, extent);
+  glow.addColorStop(0, 'rgba(255,240,186,0.82)');
+  glow.addColorStop(0.28, 'rgba(255,214,130,0.36)');
+  glow.addColorStop(1, 'rgba(255,214,130,0)');
+  s.fillStyle = glow;
+  s.beginPath();
+  s.arc(extent, extent, extent, 0, Math.PI * 2);
+  s.fill();
+
+  s.save();
+  s.translate(extent, extent);
+  s.shadowColor = 'rgba(255,218,130,1)';
+  s.shadowBlur = 24 * (STAR_BASE_R / 12.5);
+  s.fillStyle = 'rgba(255,217,120,0.92)';
+  drawStarPath(s, STAR_BASE_R);
+  s.fill();
+  s.restore();
+
+  starGlowSprite = { canvas: c, size };
+  return starGlowSprite;
+}
+
 function drawStar(x, y, radius, alpha, shine = 1) {
   if (alpha <= 0.01) return;
-  const sf = sizeFactor();
   const r = radius * (1 + 0.06 * Math.sin(vt * 2.4)) * shine;
+  const sprite = getStarGlowSprite();
+
   ctx.save();
   ctx.translate(x, y);
 
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 6);
-  glow.addColorStop(0, `rgba(255,240,186,${0.82 * alpha})`);
-  glow.addColorStop(0.28, `rgba(255,214,130,${0.36 * alpha})`);
-  glow.addColorStop(1, 'rgba(255,214,130,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 6, 0, Math.PI * 2);
-  ctx.fill();
+  if (sprite) {
+    const scale = r / STAR_BASE_R;
+    const size = sprite.size * scale;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(sprite.canvas, -size / 2, -size / 2, size, size);
+    ctx.globalAlpha = 1;
+  }
 
   // 十字星芒
   ctx.save();
@@ -609,22 +721,10 @@ function drawStar(x, y, radius, alpha, shine = 1) {
   ctx.restore();
 
   // 五角星
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const rad = i % 2 === 0 ? r : r * 0.46;
-    const a = -Math.PI / 2 + i * Math.PI / 5;
-    const px = Math.cos(a) * rad;
-    const py = Math.sin(a) * rad;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
+  drawStarPath(ctx, r);
   ctx.globalAlpha = alpha;
   ctx.fillStyle = '#FFD978';
-  ctx.shadowColor = 'rgba(255,218,130,1)';
-  ctx.shadowBlur = 24 * sf;
   ctx.fill();
-  ctx.shadowBlur = 0;
 
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
@@ -633,37 +733,57 @@ function drawStar(x, y, radius, alpha, shine = 1) {
   ctx.restore();
 }
 
-function drawBaseBackdrop() {
+function buildBaseBackdropSprite() {
+  if (!ctx || !layout) return null;
   const sf = sizeFactor();
-  ctx.save();
-  ctx.translate(layout.cx, layout.baseY + 4);
-  ctx.scale(1, 0.3);
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, layout.R * 0.95);
+  const R = layout.R;
+  const w = R * 2.2;
+  const h = R * 0.84;
+  const yCenter = layout.baseY + 4;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w * SPRITE_SCALE));
+  c.height = Math.max(1, Math.ceil(h * SPRITE_SCALE));
+  const s = c.getContext('2d');
+  if (!s) return null;
+  s.setTransform(SPRITE_SCALE, 0, 0, SPRITE_SCALE, 0, 0);
+
+  s.save();
+  s.translate(w / 2, h / 2);
+  s.scale(1, 0.3);
+  const glow = s.createRadialGradient(0, 0, 0, 0, 0, R * 0.95);
   glow.addColorStop(0, 'rgba(255,226,162,0.20)');
   glow.addColorStop(1, 'rgba(255,226,162,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, layout.R * 0.95, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  s.fillStyle = glow;
+  s.beginPath();
+  s.arc(0, 0, R * 0.95, 0, Math.PI * 2);
+  s.fill();
+  s.restore();
 
   const trunkW = Math.max(8, 10 * sf);
   const trunkH = Math.max(12, 17 * sf);
-  const tx = layout.cx - trunkW / 2;
-  const ty = layout.baseY - trunkH * 0.55;
-  const trunkGrad = ctx.createLinearGradient(tx, 0, tx + trunkW, 0);
+  const tx = w / 2 - trunkW / 2;
+  const ty = layout.baseY - trunkH * 0.55 - (yCenter - h / 2);
+  const trunkGrad = s.createLinearGradient(tx, 0, tx + trunkW, 0);
   trunkGrad.addColorStop(0, '#6B4226');
   trunkGrad.addColorStop(0.5, '#9A6B40');
   trunkGrad.addColorStop(1, '#5A361E');
-  ctx.fillStyle = trunkGrad;
-  roundRect(tx, ty, trunkW, trunkH, 3.5 * sf);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(240,213,140,0.6)';
-  ctx.lineWidth = Math.max(0.7, 1 * sf);
-  ctx.beginPath();
-  ctx.moveTo(tx + trunkW * 0.32, ty + 2);
-  ctx.lineTo(tx + trunkW * 0.32, ty + trunkH - 2);
-  ctx.stroke();
+  s.fillStyle = trunkGrad;
+  roundRectOn(s, tx, ty, trunkW, trunkH, 3.5 * sf);
+  s.fill();
+  s.strokeStyle = 'rgba(240,213,140,0.6)';
+  s.lineWidth = Math.max(0.7, 1 * sf);
+  s.beginPath();
+  s.moveTo(tx + trunkW * 0.32, ty + 2);
+  s.lineTo(tx + trunkW * 0.32, ty + trunkH - 2);
+  s.stroke();
+
+  return { canvas: c, x: layout.cx - w / 2, y: yCenter - h / 2, w, h };
+}
+
+function drawBaseBackdrop() {
+  if (!baseBackdropSprite) baseBackdropSprite = buildBaseBackdropSprite();
+  if (!baseBackdropSprite) return;
+  ctx.drawImage(baseBackdropSprite.canvas, baseBackdropSprite.x, baseBackdropSprite.y, baseBackdropSprite.w, baseBackdropSprite.h);
 }
 
 function drawLights(fillRatio, rot) {
@@ -694,17 +814,26 @@ function drawGalaxyBackdrop() {
   const sf = sizeFactor();
   const maxR = galaxyMaxRadius();
   const cy = galaxyCenterY();
+
+  if (!galaxyWideGlow) {
+    galaxyWideGlow = makeRadialGlow([
+      [0, 'rgba(255,236,184,0.34)'],
+      [0.36, 'rgba(255,214,150,0.13)'],
+      [1, 'rgba(255,214,150,0)']
+    ]);
+  }
+  if (!galaxyCoreGlow) {
+    galaxyCoreGlow = makeRadialGlow([
+      [0, 'rgba(255,248,224,0.85)'],
+      [0.35, 'rgba(246,215,126,0.35)'],
+      [1, 'rgba(246,215,126,0)']
+    ]);
+  }
+
   ctx.save();
   ctx.translate(layout.cx, cy);
   ctx.scale(1, 0.46);
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, maxR * 1.2);
-  glow.addColorStop(0, 'rgba(255,236,184,0.34)');
-  glow.addColorStop(0.36, 'rgba(255,214,150,0.13)');
-  glow.addColorStop(1, 'rgba(255,214,150,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, maxR * 1.2, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.drawImage(galaxyWideGlow, -maxR * 1.2, -maxR * 1.2, maxR * 2.4, maxR * 2.4);
   ctx.restore();
 
   // 两圈淡淡的星河轨道
@@ -732,14 +861,8 @@ function drawGalaxyBackdrop() {
   }
   ctx.globalAlpha = 1;
 
-  const core = ctx.createRadialGradient(layout.cx, cy, 0, layout.cx, cy, 46 * sf);
-  core.addColorStop(0, 'rgba(255,248,224,0.85)');
-  core.addColorStop(0.35, 'rgba(246,215,126,0.35)');
-  core.addColorStop(1, 'rgba(246,215,126,0)');
-  ctx.fillStyle = core;
-  ctx.beginPath();
-  ctx.arc(layout.cx, cy, 46 * sf, 0, Math.PI * 2);
-  ctx.fill();
+  const coreR = 46 * sf;
+  ctx.drawImage(galaxyCoreGlow, layout.cx - coreR, cy - coreR, coreR * 2, coreR * 2);
 }
 
 function drawSparkles() {
@@ -759,8 +882,7 @@ function drawSparkles() {
   ctx.globalAlpha = 1;
 }
 
-function drawCaption() {
-  if (!layout) return;
+function getCaptionSprite() {
   const sf = sizeFactor();
   const narrow = W < 430;
   let text;
@@ -772,37 +894,68 @@ function drawCaption() {
     text = narrow ? '祝福正在长成圣诞树' : `${friendName} 的祝福，正慢慢长成圣诞树`;
   }
 
+  const key = `${mode}|${W}|${sf}|${fontFamily}|${text}`;
+  if (captionCache.has(key)) return captionCache.get(key);
+  if (captionCache.size > 8) captionCache.clear();
+
   const fontSize = Math.max(10.5, 12.5 * sf);
   ctx.save();
   ctx.font = `600 ${fontSize}px ${FONT_FAMILIES.serif}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   let textW = ctx.measureText(text).width;
+  ctx.restore();
   const maxTextW = W - 56;
+  let finalFont = fontSize;
   if (textW > maxTextW) {
-    ctx.font = `600 ${Math.max(9.5, fontSize * maxTextW / textW)}px ${FONT_FAMILIES.serif}`;
+    finalFont = Math.max(9.5, fontSize * maxTextW / textW);
     textW = maxTextW;
   }
   const padX = 13 * sf;
   const pillH = Math.max(22, 26 * sf);
   const pillW = textW + padX * 2;
-  const cy = layout.baseY + 14 * sf + pillH / 2;
-  const x0 = layout.cx - pillW / 2;
-  const y0 = cy - pillH / 2;
+  const margin = Math.ceil(12 * sf + 6);
+  const w = pillW + margin * 2;
+  const h = pillH + margin * 2;
+
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w * SPRITE_SCALE));
+  c.height = Math.max(1, Math.ceil(h * SPRITE_SCALE));
+  const s = c.getContext('2d');
+  if (!s) return null;
+  s.setTransform(SPRITE_SCALE, 0, 0, SPRITE_SCALE, 0, 0);
+  s.save();
+  s.fillStyle = 'rgba(24, 35, 29, 0.72)';
+  s.shadowColor = 'rgba(0,0,0,0.22)';
+  s.shadowBlur = 12 * sf;
+  roundRectOn(s, margin, margin, pillW, pillH, pillH / 2);
+  s.fill();
+  s.shadowBlur = 0;
+  s.strokeStyle = 'rgba(240,213,140,0.62)';
+  s.lineWidth = Math.max(0.8, 1 * sf);
+  s.stroke();
+  s.fillStyle = '#FFF6DE';
+  s.font = `600 ${finalFont}px ${FONT_FAMILIES.serif}`;
+  s.textAlign = 'center';
+  s.textBaseline = 'middle';
+  s.fillText(text, margin + pillW / 2, margin + pillH / 2 + 0.5, textW);
+  s.restore();
+
+  const sprite = { canvas: c, w, h, margin, pillW, pillH };
+  captionCache.set(key, sprite);
+  return sprite;
+}
+
+function drawCaption() {
+  if (!layout) return;
+  const sf = sizeFactor();
+  const sprite = getCaptionSprite();
+  if (!sprite) return;
+  const cy = layout.baseY + 14 * sf + sprite.pillH / 2;
+  const x0 = layout.cx - sprite.pillW / 2;
   const appear = clamp((vt + 0.35) / 0.55, 0, 1);
 
+  ctx.save();
   ctx.globalAlpha = appear;
-  ctx.fillStyle = 'rgba(24, 35, 29, 0.72)';
-  ctx.shadowColor = 'rgba(0,0,0,0.22)';
-  ctx.shadowBlur = 12 * sf;
-  roundRect(x0, y0, pillW, pillH, pillH / 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(240,213,140,0.62)';
-  ctx.lineWidth = Math.max(0.8, 1 * sf);
-  ctx.stroke();
-  ctx.fillStyle = '#FFF6DE';
-  ctx.fillText(text, layout.cx, cy + 0.5, textW);
+  ctx.drawImage(sprite.canvas, x0 - sprite.margin, cy - sprite.pillH / 2 - sprite.margin, sprite.w, sprite.h);
   ctx.restore();
 }
 
@@ -814,11 +967,13 @@ function drawTreeAura(fillRatio) {
   ctx.beginPath();
   ctx.rect(cx - R * 1.4, baseY - Ht * reveal - 10, R * 2.8, Ht * reveal + 32);
   ctx.clip();
-  const grad = ctx.createLinearGradient(0, topY, 0, baseY + 6);
-  grad.addColorStop(0, 'rgba(42,104,78,0)');
-  grad.addColorStop(0.22, 'rgba(32,90,66,0.12)');
-  grad.addColorStop(1, 'rgba(18,64,47,0.30)');
-  ctx.fillStyle = grad;
+  if (!treeAuraGradient) {
+    treeAuraGradient = ctx.createLinearGradient(0, topY, 0, baseY + 6);
+    treeAuraGradient.addColorStop(0, 'rgba(42,104,78,0)');
+    treeAuraGradient.addColorStop(0.22, 'rgba(32,90,66,0.12)');
+    treeAuraGradient.addColorStop(1, 'rgba(18,64,47,0.30)');
+  }
+  ctx.fillStyle = treeAuraGradient;
   ctx.beginPath();
   ctx.moveTo(cx, topY + 8);
   ctx.quadraticCurveTo(cx + R * 0.46, baseY - Ht * 0.36, cx + R * 1.03, baseY + 2);
@@ -917,14 +1072,16 @@ function draw() {
 function frame(ts) {
   if (mode === 'idle') return;
   rafId = requestAnimationFrame(frame);
+  if (paused) {
+    lastTs = 0;
+    return;
+  }
   if (!lastTs) lastTs = ts;
   const dt = Math.min((ts - lastTs) / 1000, 0.05);
   lastTs = ts;
-  if (!paused) {
-    vt += dt;
-    update(dt);
-    updateSparkles(dt);
-  }
+  vt += dt;
+  update(dt);
+  updateSparkles(dt);
   draw();
 }
 
@@ -969,6 +1126,7 @@ export function startTextTree(state, options = {}) {
 
   const texts = formatTexts(stateRef);
   nodes = buildSlots(texts, stateRef);
+  prewarmPillSprites();
 
   syncToggleButton();
   rafId = requestAnimationFrame(frame);
@@ -990,6 +1148,11 @@ export function stopTextTree() {
   lights = [];
   galaxyDust = [];
   sparkles = [];
+  pillSprites = new Map();
+  starGlowSprite = null;
+  baseBackdropSprite = null;
+  treeAuraGradient = null;
+  captionCache = new Map();
   mode = 'idle';
   vt = 0;
   lastTs = 0;

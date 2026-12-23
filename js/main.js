@@ -1,15 +1,16 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122412';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122412';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122412';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122412';
-import { initSnow } from './snow.js?v=2026122412';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122412';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122412';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122413';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122413';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122413';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122413';
+import { initSnow } from './snow.js?v=2026122413';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122413';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122413';
 
 let isMusicPlaying = false;
 let musicReady = false;
+let snowCleanup = null;
 let musicLoadToken = 0;
 let activeMusicClip = null;
 let musicSearchResults = [];
@@ -130,8 +131,15 @@ function applyTheme(theme) {
   document.body.classList.toggle('christmas-mode', isXmas);
   const mark = document.getElementById('chat-xmas-mark');
   if (mark) mark.classList.toggle('hidden', !isXmas);
-  if (isXmas) initSnow();
-  else stopTextTree();
+  if (isXmas) {
+    if (!snowCleanup) snowCleanup = initSnow();
+  } else {
+    if (snowCleanup) {
+      snowCleanup();
+      snowCleanup = null;
+    }
+    stopTextTree();
+  }
 }
 
 function initEventListeners() {
