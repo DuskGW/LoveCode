@@ -3,7 +3,8 @@
  * 网易云音乐解析代理
  *
  * 搜索、播放地址和封面优先直连网易云官方接口；
- * 失败时回退到开源的 GD Studio Music API（music-api.gdstudio.xyz）。
+ * 免费歌曲走官方外链，会员或版权受限的歌曲自动换源（酷我音源）；
+ * 仍失败时回退到开源的 GD Studio Music API（music-api.gdstudio.xyz）。
  * 前端只访问本站接口，避免跨域和暴露第三方地址。
  * 支持：搜索、获取播放地址、获取封面。
  */
@@ -16,6 +17,7 @@ $MUSIC_CONFIG = [
     'source' => 'netease',
     'timeout' => 6,
     'outer_timeout' => 5,
+    'unblock_timeout' => 5,
     'search_cache_ttl' => 1800,
     'pic_cache_ttl' => 86400,
     'storage_path' => __DIR__ . '/storage/',
@@ -123,6 +125,41 @@ function musicHttpGet($url, $timeout, $headers = null) {
     return $body === false ? null : $body;
 }
 
+function musicHttpPost($url, $body, $headers, $timeout) {
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_HTTPHEADER => $headers,
+        ]);
+        $result = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($result === false || $code >= 400) return null;
+        return $result;
+    }
+
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => implode("\r\n", $headers) . "\r\n",
+            'content' => $body,
+            'timeout' => $timeout,
+            'ignore_errors' => true,
+        ],
+    ]);
+    $result = @file_get_contents($url, false, $context);
+    if ($result === false) return null;
+    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $match) && (int)$match[1] >= 400) {
+        return null;
+    }
+    return $result;
+}
+
 function musicNeteaseHeaders() {
     return [
         'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
@@ -166,7 +203,7 @@ function musicUpstream($params, $cacheKey = null, $ttl = 0) {
     return $data;
 }
 
-// 只允许跳转到网易云自己的 CDN，防止解析结果被利用做任意跳转
+// 只允许跳转到网易云和酷我的 CDN，防止解析结果被利用做任意跳转
 function musicIsAllowedNetUrl($url, $audioOnly = false) {
     if (!is_string($url)) return false;
     $parts = parse_url($url);
@@ -175,7 +212,8 @@ function musicIsAllowedNetUrl($url, $audioOnly = false) {
     if ($scheme !== 'https' && $scheme !== 'http') return false;
     $host = strtolower($parts['host']);
     if ($audioOnly) {
-        return preg_match('/(^|\.)music\.126\.net$/', $host) === 1;
+        return preg_match('/(^|\.)music\.126\.net$/', $host) === 1
+            || preg_match('/(^|\.)kuwo\.cn$/', $host) === 1;
     }
     return preg_match('/(^|\.)126\.net$/', $host) === 1;
 }
@@ -254,6 +292,149 @@ function musicResolveOuterUrl($id) {
     $location = musicUpgradeHttps($location);
     if (!musicIsAllowedNetUrl($location, true)) return ['url' => '', 'blocked' => false];
     return ['url' => $location, 'blocked' => false];
+}
+
+function musicGetSongDetail($songId) {
+    global $MUSIC_CONFIG;
+    $url = 'https://music.163.com/api/song/detail/?' . http_build_query([
+        'id' => $songId,
+        'ids' => '[' . $songId . ']',
+    ]);
+    $body = musicHttpGet($url, $MUSIC_CONFIG['timeout'], musicNeteaseHeaders());
+    if ($body === null) return null;
+    $data = json_decode($body, true);
+    if (!is_array($data) || !isset($data['songs'][0]) || !is_array($data['songs'][0])) return null;
+    $song = $data['songs'][0];
+    $name = isset($song['name']) && is_string($song['name']) ? trim($song['name']) : '';
+    if ($name === '') return null;
+
+    $artists = [];
+    if (isset($song['artists']) && is_array($song['artists'])) {
+        foreach ($song['artists'] as $artist) {
+            if (is_array($artist) && isset($artist['name']) && is_string($artist['name']) && $artist['name'] !== '') {
+                $artists[] = $artist['name'];
+            }
+        }
+    }
+    $album = isset($song['album']['name']) && is_string($song['album']['name']) ? $song['album']['name'] : '';
+    $duration = isset($song['duration']) ? (int)$song['duration'] : 0;
+    return [
+        'name' => $name,
+        'artists' => $artists,
+        'album' => $album,
+        'duration' => $duration,
+    ];
+}
+
+// 在酷我搜索同名歌曲，挑时长最接近的一条用于换源
+function musicKuwoSearch($detail) {
+    global $MUSIC_CONFIG;
+    $keyword = trim($detail['name'] . ' ' . implode(' ', $detail['artists']));
+    if ($keyword === '') return '';
+    $url = 'http://search.kuwo.cn/r.s?&correct=1&vipver=1&stype=comprehensive&encoding=utf8&rformat=json&mobi=1&show_copyright_off=1&searchapi=6&all=' . urlencode($keyword);
+    $body = musicHttpGet($url, $MUSIC_CONFIG['unblock_timeout'], [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        'Accept: application/json, text/plain, */*',
+        'Referer: http://www.kuwo.cn/',
+    ]);
+    if ($body === null) return '';
+    $data = json_decode($body, true);
+    if (!is_array($data) || !isset($data['content'][1]) || !is_array($data['content'][1])) return '';
+    $block = $data['content'][1];
+    if (!isset($block['musicpage']['abslist']) || !is_array($block['musicpage']['abslist'])) return '';
+
+    $candidates = [];
+    foreach (array_slice($block['musicpage']['abslist'], 0, 5) as $item) {
+        if (!is_array($item)) continue;
+        $rid = isset($item['MUSICRID']) && is_scalar($item['MUSICRID']) ? (string)$item['MUSICRID'] : '';
+        $parts = explode('_', $rid);
+        $kuwoId = end($parts);
+        if (!preg_match('/^\d{1,20}$/', $kuwoId)) continue;
+        $duration = isset($item['DURATION']) ? ((int)$item['DURATION']) * 1000 : 0;
+        $candidates[] = ['id' => $kuwoId, 'duration' => $duration];
+    }
+    if (count($candidates) === 0) return '';
+
+    foreach ($candidates as $candidate) {
+        if ($candidate['duration'] > 0 && $detail['duration'] > 0 && abs($candidate['duration'] - $detail['duration']) < 5000) {
+            return $candidate['id'];
+        }
+    }
+    return $candidates[0]['id'];
+}
+
+function musicKuwoSign($rawUrl) {
+    $withTime = $rawUrl . '&timestamp=' . (int)round(microtime(true) * 1000);
+    $query = substr($withTime, strpos($withTime, '?') + 1);
+    $chars = preg_split('//', preg_replace('/[^a-zA-Z0-9]/', '', $query), -1, PREG_SPLIT_NO_EMPTY);
+    if (!is_array($chars)) $chars = [];
+    sort($chars, SORT_STRING);
+    $path = parse_url($withTime, PHP_URL_PATH);
+    $sign = md5('kuwotest' . implode('', $chars) . $path);
+    return $withTime . '&sign=' . $sign;
+}
+
+// 和开源项目 UnblockNeteaseMusic 的 Bodian 音源相同：先领免广告时长，再取带签名的音频地址
+function musicResolveKuwoAudio($kuwoId) {
+    global $MUSIC_CONFIG;
+    $timeout = $MUSIC_CONFIG['unblock_timeout'];
+    $deviceId = (string)random_int(10000000000, 99999999999);
+
+    $adHeaders = [
+        'User-Agent: Dart/2.19 (dart:io)',
+        'Accept: application/json, text/plain, */*',
+        'Accept-Language: zh-CN,zh;q=0.9',
+        'plat: ar',
+        'channel: aliopen',
+        'devid: ' . $deviceId,
+        'ver: 3.9.0',
+        'Host: bd-api.kuwo.cn',
+        'qimei36: 1e9970cbcdc20a031dee9f37100017e1840e',
+        'Content-Type: application/json; charset=utf-8',
+    ];
+    $adBody = '{"type":5,"subType":5,"musicId":0,"adToken":""}';
+    musicHttpPost(
+        'http://bd-api.kuwo.cn/api/service/advert/watch?uid=-1&token=&timestamp=1724306124436&sign=15a676d66285117ad714e8c8371691da',
+        $adBody,
+        $adHeaders,
+        $timeout
+    );
+
+    $rawUrl = 'http://bd-api.kuwo.cn/api/play/music/v2/audioUrl?&br=320kmp3&musicId=' . rawurlencode($kuwoId);
+    $audioHeaders = [
+        'User-Agent: Dart/2.19 (dart:io)',
+        'Accept: application/json, text/plain, */*',
+        'Accept-Language: zh-CN,zh;q=0.9',
+        'plat: ar',
+        'channel: aliopen',
+        'devid: ' . $deviceId,
+        'ver: 3.9.0',
+        'X-Forwarded-For: 1.0.1.114',
+    ];
+    $body = musicHttpGet(musicKuwoSign($rawUrl), $timeout, $audioHeaders);
+    if ($body === null) return '';
+    $data = json_decode($body, true);
+    if (!is_array($data) || !isset($data['code']) || (int)$data['code'] !== 200 || !isset($data['data']) || !is_array($data['data'])) {
+        return '';
+    }
+
+    $audio = '';
+    if (!empty($data['data']['audioHttpsUrl'])) {
+        $audio = (string)$data['data']['audioHttpsUrl'];
+    } elseif (!empty($data['data']['audioUrl'])) {
+        $audio = (string)$data['data']['audioUrl'];
+    }
+    $audio = musicUpgradeHttps(trim($audio));
+    if ($audio === '' || !musicIsAllowedNetUrl($audio, true)) return '';
+    return $audio;
+}
+
+function musicResolveUnblockAudio($songId) {
+    $detail = musicGetSongDetail($songId);
+    if ($detail === null) return '';
+    $kuwoId = musicKuwoSearch($detail);
+    if ($kuwoId === '') return '';
+    return musicResolveKuwoAudio($kuwoId);
 }
 
 function musicNormalizeOfficialSong($item) {
@@ -448,6 +629,18 @@ if ($action === 'url') {
             'data' => [
                 'url' => $outer['url'],
                 'br' => 128,
+                'size' => 0,
+            ],
+        ]);
+    }
+
+    $unblocked = musicResolveUnblockAudio($id);
+    if ($unblocked !== '') {
+        musicJson(200, [
+            'success' => true,
+            'data' => [
+                'url' => $unblocked,
+                'br' => 320,
                 'size' => 0,
             ],
         ]);

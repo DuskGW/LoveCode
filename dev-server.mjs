@@ -9,6 +9,7 @@
  * save / load / stats 三个接口（数据写入 backend/storage/）。
  */
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -39,7 +40,12 @@ const NETEASE_HEADERS = {
   'Referer': 'https://music.163.com/'
 };
 const MUSIC_UPSTREAM_TIMEOUT = 6000;
+const KUWO_SEARCH_BASE = 'http://search.kuwo.cn/r.s';
+const KUWO_BODIAN_BASE = 'http://bd-api.kuwo.cn';
+const KUWO_APP_UA = 'Dart/2.19 (dart:io)';
+const KUWO_QIMEI = '1e9970cbcdc20a031dee9f37100017e1840e';
 const songCoverCache = new Map();
+const songDetailCache = new Map();
 const COVER_PLACEHOLDER = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" rx="14" fill="#EFE9E1"/><path d="M62 26v34a10 10 0 1 1-6-9V34l-20 5v27a10 10 0 1 1-6-9V32z" fill="#B8AEA1"/></svg>';
 const rateBuckets = new Map();
 
@@ -306,7 +312,10 @@ function isAllowedNetUrl(rawUrl, audioOnly = false) {
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
   const host = parsed.hostname.toLowerCase();
-  return audioOnly ? /(^|\.)music\.126\.net$/.test(host) : /(^|\.)126\.net$/.test(host);
+  if (audioOnly) {
+    return /(^|\.)music\.126\.net$/.test(host) || /(^|\.)kuwo\.cn$/.test(host);
+  }
+  return /(^|\.)126\.net$/.test(host);
 }
 
 async function fetchMusicUpstream(params, timeoutMs = MUSIC_UPSTREAM_TIMEOUT) {
@@ -400,6 +409,138 @@ async function resolveNeteaseOuter(id) {
   } catch (error) {
     console.warn('[music url] outer resolve failed:', error.message);
     return { url: '', blocked: false };
+  }
+}
+
+async function getNeteaseSongDetail(songId) {
+  const cached = songDetailCache.get(songId);
+  if (cached && Date.now() - cached.time < 86400000) return cached.data;
+  const detailUrl = new URL('/api/song/detail/', NETEASE_API_BASE);
+  detailUrl.searchParams.set('id', songId);
+  detailUrl.searchParams.set('ids', `[${songId}]`);
+  const data = await fetchNeteaseJson(detailUrl.toString());
+  const song = data.songs && data.songs[0];
+  if (!song || typeof song !== 'object') return null;
+  const detail = {
+    name: typeof song.name === 'string' ? song.name : '',
+    artists: Array.isArray(song.artists)
+      ? song.artists.map(artist => (artist && typeof artist.name === 'string' ? artist.name : '')).filter(Boolean)
+      : [],
+    album: song.album && typeof song.album.name === 'string' ? song.album.name : '',
+    duration: Number(song.duration) || 0
+  };
+  if (!detail.name) return null;
+  songDetailCache.set(songId, { data: detail, time: Date.now() });
+  return detail;
+}
+
+async function searchKuwoSong(detail) {
+  const keyword = `${detail.name} ${detail.artists.join(' ')}`.trim();
+  if (!keyword) return '';
+  const query = new URLSearchParams({
+    correct: '1',
+    vipver: '1',
+    stype: 'comprehensive',
+    encoding: 'utf8',
+    rformat: 'json',
+    mobi: '1',
+    show_copyright_off: '1',
+    searchapi: '6',
+    all: keyword
+  });
+  const response = await fetch(`${KUWO_SEARCH_BASE}?&${query.toString()}`, {
+    headers: {
+      'User-Agent': NETEASE_HEADERS['User-Agent'],
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': 'http://www.kuwo.cn/'
+    },
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok) throw new Error(`KUWO_SEARCH_${response.status}`);
+  const data = await response.json();
+  const block = data && Array.isArray(data.content) ? data.content[1] : null;
+  const list = block && block.musicpage && Array.isArray(block.musicpage.abslist) ? block.musicpage.abslist : [];
+  const candidates = [];
+  for (const item of list.slice(0, 5)) {
+    if (!item || typeof item !== 'object') continue;
+    const kuwoId = String(item.MUSICRID || '').split('_').pop();
+    if (!/^\d{1,20}$/.test(kuwoId)) continue;
+    candidates.push({ id: kuwoId, duration: Number(item.DURATION) * 1000 || 0 });
+  }
+  if (candidates.length === 0) return '';
+  const matched = candidates.find(item => item.duration && detail.duration && Math.abs(item.duration - detail.duration) < 5000);
+  return (matched || candidates[0]).id;
+}
+
+function kuwoSign(rawUrl) {
+  const withTime = `${rawUrl}&timestamp=${Date.now()}`;
+  const filtered = withTime
+    .substring(withTime.indexOf('?') + 1)
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .split('')
+    .sort()
+    .join('');
+  const pathname = new URL(withTime).pathname;
+  const sign = crypto.createHash('md5').update(`kuwotest${filtered}${pathname}`).digest('hex');
+  return `${withTime}&sign=${sign}`;
+}
+
+async function resolveKuwoAudio(kuwoId) {
+  const deviceId = String(Math.floor(10000000000 + Math.random() * 89999999999));
+  try {
+    await fetch(`${KUWO_BODIAN_BASE}/api/service/advert/watch?uid=-1&token=&timestamp=1724306124436&sign=15a676d66285117ad714e8c8371691da`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': KUWO_APP_UA,
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'plat': 'ar',
+        'channel': 'aliopen',
+        'devid': deviceId,
+        'ver': '3.9.0',
+        'qimei36': KUWO_QIMEI,
+        'Content-Type': 'application/json; charset=utf-8'
+      },
+      body: JSON.stringify({ type: 5, subType: 5, musicId: 0, adToken: '' }),
+      signal: AbortSignal.timeout(5000)
+    });
+  } catch (error) {
+    console.warn('[music url] kuwo ad unlock failed:', error.message);
+  }
+
+  const rawUrl = `${KUWO_BODIAN_BASE}/api/play/music/v2/audioUrl?&br=320kmp3&musicId=${encodeURIComponent(kuwoId)}`;
+  const response = await fetch(kuwoSign(rawUrl), {
+    headers: {
+      'User-Agent': KUWO_APP_UA,
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      'plat': 'ar',
+      'channel': 'aliopen',
+      'devid': deviceId,
+      'ver': '3.9.0',
+      'X-Forwarded-For': '1.0.1.114'
+    },
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!response.ok) throw new Error(`KUWO_AUDIO_${response.status}`);
+  const data = await response.json();
+  const audio = data && data.code === 200 && data.data ? (data.data.audioHttpsUrl || data.data.audioUrl || '') : '';
+  if (!audio) throw new Error(`KUWO_AUDIO_CODE_${data && data.code ? data.code : 'EMPTY'}`);
+  const target = upgradeHttps(String(audio));
+  if (!isAllowedNetUrl(target, true)) throw new Error('KUWO_AUDIO_HOST');
+  return target;
+}
+
+async function resolveUnblockAudio(songId) {
+  try {
+    const detail = await getNeteaseSongDetail(songId);
+    if (!detail) return '';
+    const kuwoId = await searchKuwoSong(detail);
+    if (!kuwoId) return '';
+    return await resolveKuwoAudio(kuwoId);
+  } catch (error) {
+    console.warn('[music url] unblock failed:', error.message);
+    return '';
   }
 }
 
@@ -502,6 +643,14 @@ async function handleMusic(req, res, url) {
         return sendJson(res, 200, {
           success: true,
           data: { url: outer.url, br: 128, size: 0 }
+        });
+      }
+
+      const unblocked = await resolveUnblockAudio(id);
+      if (unblocked) {
+        return sendJson(res, 200, {
+          success: true,
+          data: { url: unblocked, br: 320, size: 0 }
         });
       }
 

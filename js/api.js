@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122521';
+import { BACKEND_CONFIG } from './config.js?v=2026122522';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {

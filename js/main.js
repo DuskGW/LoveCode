@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122521';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122521';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122521';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122521';
-import { initSnow } from './snow.js?v=2026122521';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122521';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122521';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122522';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122522';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122522';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122522';
+import { initSnow } from './snow.js?v=2026122522';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122522';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122522';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -737,7 +737,7 @@ function showMusicOptions() {
       <div id="music-editor" class="music-editor hidden"></div>
       <button id="music-confirm-btn" class="chat-choice w-full chat-action-spaced" type="button" disabled>用这首歌，继续下一步</button>
       <button id="music-skip-btn" class="music-skip-btn" type="button">不用音乐，继续下一步</button>
-      <p class="music-source-note">音乐来自网易云音乐，仅用于个人祝福页试听与播放</p>
+      <p class="music-source-note">音乐来自网易云音乐，会员歌曲会自动换源，仅用于个人祝福页试听与播放</p>
     </div>
   `;
 
