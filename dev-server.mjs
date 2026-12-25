@@ -32,6 +32,14 @@ const RATE_LIMITS = {
   musicCover: { max: 180, windowMs: 60 * 1000 }
 };
 const MUSIC_API_BASE = process.env.LOVECODE_MUSIC_API || 'https://music-api.gdstudio.xyz/api.php';
+const NETEASE_API_BASE = 'https://music.163.com';
+const NETEASE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  'Accept': 'application/json, text/plain, */*',
+  'Referer': 'https://music.163.com/'
+};
+const MUSIC_UPSTREAM_TIMEOUT = 6000;
+const songCoverCache = new Map();
 const COVER_PLACEHOLDER = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" rx="14" fill="#EFE9E1"/><path d="M62 26v34a10 10 0 1 1-6-9V34l-20 5v27a10 10 0 1 1-6-9V32z" fill="#B8AEA1"/></svg>';
 const rateBuckets = new Map();
 
@@ -301,18 +309,119 @@ function isAllowedNetUrl(rawUrl, audioOnly = false) {
   return audioOnly ? /(^|\.)music\.126\.net$/.test(host) : /(^|\.)126\.net$/.test(host);
 }
 
-async function fetchMusicUpstream(params) {
+async function fetchMusicUpstream(params, timeoutMs = MUSIC_UPSTREAM_TIMEOUT) {
   const upstream = new URL(MUSIC_API_BASE);
   upstream.searchParams.set('source', 'netease');
   Object.entries(params).forEach(([key, value]) => upstream.searchParams.set(key, String(value)));
   const response = await fetch(upstream, {
     headers: { 'User-Agent': 'LoveCode/1.0', 'Accept': 'application/json, text/plain, */*' },
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   if (!response.ok) throw new Error(`UPSTREAM_${response.status}`);
   const data = await response.json();
   if (!data || typeof data !== 'object') throw new Error('UPSTREAM_BAD_DATA');
   return data;
+}
+
+function upgradeHttps(rawUrl) {
+  return rawUrl.startsWith('http://') ? `https://${rawUrl.slice(7)}` : rawUrl;
+}
+
+async function fetchNeteaseJson(url, timeoutMs = 6000) {
+  const response = await fetch(url, {
+    headers: NETEASE_HEADERS,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error(`NETEASE_${response.status}`);
+  const data = await response.json();
+  if (!data || typeof data !== 'object') throw new Error('NETEASE_BAD_DATA');
+  return data;
+}
+
+function normalizeOfficialSong(item) {
+  if (!item || typeof item !== 'object') return null;
+  const id = String(item.id || '');
+  const name = typeof item.name === 'string' ? item.name : '';
+  if (!/^\d{1,20}$/.test(id) || !name) return null;
+  const artists = Array.isArray(item.artists)
+    ? item.artists.map(artist => (artist && typeof artist.name === 'string' ? artist.name : '')).filter(Boolean)
+    : [];
+  const album = item.album && typeof item.album === 'object' ? item.album : {};
+  return {
+    id,
+    name: name.slice(0, 80),
+    artist: (artists.join(' / ') || '未知歌手').slice(0, 80),
+    album: (typeof album.name === 'string' ? album.name : '').slice(0, 80),
+    pic_id: String(album.picId || '').replace(/[^0-9]/g, '').slice(0, 30),
+    source: 'netease'
+  };
+}
+
+async function searchNeteaseOfficial(keyword, limit) {
+  const url = new URL('/api/search/get/web', NETEASE_API_BASE);
+  url.searchParams.set('s', keyword);
+  url.searchParams.set('type', '1');
+  url.searchParams.set('limit', String(limit));
+  url.searchParams.set('offset', '0');
+  const data = await fetchNeteaseJson(url.toString());
+  if (!data.result || typeof data.result !== 'object') throw new Error('NETEASE_BAD_RESULT');
+  const songs = Array.isArray(data.result.songs) ? data.result.songs : [];
+  const results = [];
+  for (const item of songs) {
+    const song = normalizeOfficialSong(item);
+    if (!song) continue;
+    results.push(song);
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+async function resolveNeteaseOuter(id) {
+  try {
+    const response = await fetch(`${NETEASE_API_BASE}/song/media/outer/url?id=${encodeURIComponent(id)}.mp3`, {
+      redirect: 'manual',
+      headers: NETEASE_HEADERS,
+      signal: AbortSignal.timeout(5000)
+    });
+    const location = response.headers.get('location') || '';
+    if (!location) return { url: '', blocked: false };
+    let target = location.startsWith('//') ? `https:${location}` : location;
+    let parsed;
+    try {
+      parsed = new URL(target);
+    } catch {
+      return { url: '', blocked: false };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'music.163.com' || host.endsWith('.music.163.com')) return { url: '', blocked: true };
+    target = upgradeHttps(target);
+    if (!isAllowedNetUrl(target, true)) return { url: '', blocked: false };
+    return { url: target, blocked: false };
+  } catch (error) {
+    console.warn('[music url] outer resolve failed:', error.message);
+    return { url: '', blocked: false };
+  }
+}
+
+async function getNeteaseSongCover(songId) {
+  const cached = songCoverCache.get(songId);
+  if (cached && Date.now() - cached.time < 86400000) return cached.url;
+  try {
+    const detailUrl = new URL('/api/song/detail/', NETEASE_API_BASE);
+    detailUrl.searchParams.set('id', songId);
+    detailUrl.searchParams.set('ids', `[${songId}]`);
+    const data = await fetchNeteaseJson(detailUrl.toString());
+    const song = data.songs && data.songs[0];
+    const raw = song && song.album && typeof song.album.picUrl === 'string' ? song.album.picUrl.trim() : '';
+    if (!raw) return '';
+    const target = upgradeHttps(raw);
+    if (!isAllowedNetUrl(target)) return '';
+    songCoverCache.set(songId, { url: target, time: Date.now() });
+    return target;
+  } catch (error) {
+    console.warn('[music cover] netease detail failed:', error.message);
+    return '';
+  }
 }
 
 function sendCoverPlaceholder(res) {
@@ -339,31 +448,44 @@ async function handleMusic(req, res, url) {
     const requested = parseInt(url.searchParams.get('limit') || '8', 10);
     const limit = Math.min(15, Math.max(1, Number.isFinite(requested) ? requested : 8));
 
+    let results = null;
     try {
-      const list = await fetchMusicUpstream({ types: 'search', name: keyword, count: limit, pages: 1 });
-      if (!Array.isArray(list)) throw new Error('UPSTREAM_BAD_LIST');
-      const results = [];
-      for (const item of list) {
-        if (!item || typeof item !== 'object') continue;
-        const id = String(item.url_id || item.id || '');
-        const name = typeof item.name === 'string' ? item.name : '';
-        if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || !name) continue;
-        const artists = Array.isArray(item.artist) ? item.artist.filter(a => typeof a === 'string' && a) : [];
-        const artist = typeof item.artist === 'string' ? item.artist : artists.join(' / ');
-        results.push({
-          id,
-          name: name.slice(0, 80),
-          artist: (artist || '未知歌手').slice(0, 80),
-          album: (typeof item.album === 'string' ? item.album : '').slice(0, 80),
-          pic_id: String(item.pic_id || '').replace(/[^0-9]/g, ''),
-          source: 'netease'
-        });
-      }
-      return sendJson(res, 200, { success: true, data: results });
+      results = await searchNeteaseOfficial(keyword, limit);
     } catch (error) {
-      console.error('[music search] failed:', error.message);
+      console.warn('[music search] netease direct failed:', error.message);
+    }
+
+    if (!results || results.length === 0) {
+      try {
+        const list = await fetchMusicUpstream({ types: 'search', name: keyword, count: limit, pages: 1 });
+        if (!Array.isArray(list)) throw new Error('UPSTREAM_BAD_LIST');
+        const fallback = [];
+        for (const item of list) {
+          if (!item || typeof item !== 'object') continue;
+          const id = String(item.url_id || item.id || '');
+          const name = typeof item.name === 'string' ? item.name : '';
+          if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || !name) continue;
+          const artists = Array.isArray(item.artist) ? item.artist.filter(a => typeof a === 'string' && a) : [];
+          const artist = typeof item.artist === 'string' ? item.artist : artists.join(' / ');
+          fallback.push({
+            id,
+            name: name.slice(0, 80),
+            artist: (artist || '未知歌手').slice(0, 80),
+            album: (typeof item.album === 'string' ? item.album : '').slice(0, 80),
+            pic_id: String(item.pic_id || '').replace(/[^0-9]/g, ''),
+            source: 'netease'
+          });
+        }
+        if (fallback.length > 0 || results !== null) results = fallback;
+      } catch (error) {
+        console.error('[music search] failed:', error.message);
+      }
+    }
+
+    if (results === null) {
       return sendJson(res, 502, { success: false, message: '音乐搜索服务暂时不可用，请稍后重试' });
     }
+    return sendJson(res, 200, { success: true, data: results });
   }
 
   if (action === 'url') {
@@ -375,15 +497,23 @@ async function handleMusic(req, res, url) {
       return sendJson(res, 400, { success: false, message: '无效的歌曲 ID' });
     }
     try {
+      const outer = await resolveNeteaseOuter(id);
+      if (outer.url) {
+        return sendJson(res, 200, {
+          success: true,
+          data: { url: outer.url, br: 128, size: 0 }
+        });
+      }
+
       let data = null;
       let lastError = null;
       let gotResponse = false;
-      const attempts = [320, 128, 128];
+      const attempts = [320, 128];
       for (const br of attempts) {
         try {
           const result = await fetchMusicUpstream({ types: 'url', id, br });
           gotResponse = true;
-          if (result.url) {
+          if (result.url && isAllowedNetUrl(String(result.url), true)) {
             data = result;
             break;
           }
@@ -391,13 +521,14 @@ async function handleMusic(req, res, url) {
           lastError = error;
           console.warn(`[music url] upstream attempt br=${br} failed:`, error.message);
         }
-        await new Promise(resolve => setTimeout(resolve, 250));
+        await new Promise(resolve => setTimeout(resolve, 200));
       }
-      if (!data || !data.url || !isAllowedNetUrl(String(data.url), true)) {
-        if (!gotResponse && lastError) {
-          return sendJson(res, 502, { success: false, message: '音源解析失败，请稍后重试' });
+      if (!data) {
+        if (outer.blocked || gotResponse) {
+          return sendJson(res, 404, { success: false, message: '这首歌暂时没有可用音源' });
         }
-        return sendJson(res, 404, { success: false, message: '这首歌暂时没有可用音源' });
+        if (lastError) console.error('[music url] failed:', lastError.message);
+        return sendJson(res, 502, { success: false, message: '音源解析失败，请稍后重试' });
       }
       return sendJson(res, 200, {
         success: true,
@@ -419,6 +550,17 @@ async function handleMusic(req, res, url) {
       return res.end('Too Many Requests');
     }
     const picId = (url.searchParams.get('id') || '').replace(/[^0-9]/g, '').slice(0, 30);
+    const songId = (url.searchParams.get('sid') || '').replace(/[^0-9]/g, '').slice(0, 20);
+    if (songId) {
+      const target = await getNeteaseSongCover(songId);
+      if (target) {
+        res.writeHead(302, {
+          'Location': target,
+          'Cache-Control': 'public, max-age=86400'
+        });
+        return res.end();
+      }
+    }
     if (picId) {
       try {
         const data = await fetchMusicUpstream({ types: 'pic', id: picId, size: 200 });

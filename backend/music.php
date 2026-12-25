@@ -2,7 +2,8 @@
 /**
  * 网易云音乐解析代理
  *
- * 上游使用开源的 GD Studio Music API（music-api.gdstudio.xyz），
+ * 搜索、播放地址和封面优先直连网易云官方接口；
+ * 失败时回退到开源的 GD Studio Music API（music-api.gdstudio.xyz）。
  * 前端只访问本站接口，避免跨域和暴露第三方地址。
  * 支持：搜索、获取播放地址、获取封面。
  */
@@ -13,7 +14,8 @@ header('X-Content-Type-Options: nosniff');
 $MUSIC_CONFIG = [
     'api_base' => getenv('LOVECODE_MUSIC_API') ?: 'https://music-api.gdstudio.xyz/api.php',
     'source' => 'netease',
-    'timeout' => 12,
+    'timeout' => 6,
+    'outer_timeout' => 5,
     'search_cache_ttl' => 1800,
     'pic_cache_ttl' => 86400,
     'storage_path' => __DIR__ . '/storage/',
@@ -88,17 +90,19 @@ function musicCheckRateLimit($bucket, $maxRequests, $windowSeconds) {
     return $allowed;
 }
 
-function musicHttpGet($url, $timeout) {
+function musicHttpGet($url, $timeout, $headers = null) {
+    if (!is_array($headers) || count($headers) === 0) {
+        $headers = ['User-Agent: LoveCode/1.0', 'Accept: application/json, text/plain, */*'];
+    }
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS => 3,
-            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_TIMEOUT => $timeout,
-            CURLOPT_USERAGENT => 'LoveCode/1.0',
-            CURLOPT_HTTPHEADER => ['Accept: application/json, text/plain, */*'],
+            CURLOPT_HTTPHEADER => $headers,
         ]);
         $body = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -112,11 +116,26 @@ function musicHttpGet($url, $timeout) {
             'method' => 'GET',
             'timeout' => $timeout,
             'ignore_errors' => true,
-            'header' => "User-Agent: LoveCode/1.0\r\nAccept: application/json, text/plain, */*\r\n",
+            'header' => implode("\r\n", $headers) . "\r\n",
         ],
     ]);
     $body = @file_get_contents($url, false, $context);
     return $body === false ? null : $body;
+}
+
+function musicNeteaseHeaders() {
+    return [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        'Accept: application/json, text/plain, */*',
+        'Referer: https://music.163.com/',
+    ];
+}
+
+function musicUpgradeHttps($url) {
+    if (stripos($url, 'http://') === 0) {
+        return 'https://' . substr($url, 7);
+    }
+    return $url;
 }
 
 function musicUpstream($params, $cacheKey = null, $ttl = 0) {
@@ -173,6 +192,162 @@ function musicCutText($value, $maxLength, $fallback = '') {
     return substr($value, 0, $maxLength);
 }
 
+function musicGetRedirectLocation($url, $timeout) {
+    $headers = musicNeteaseHeaders();
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        $location = '';
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$location) {
+                if (stripos($line, 'location:') === 0) {
+                    $location = trim(substr($line, 9));
+                }
+                return strlen($line);
+            },
+        ]);
+        curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return ($code >= 300 && $code < 400 && $location !== '') ? $location : '';
+    }
+
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'GET',
+            'timeout' => $timeout,
+            'follow_location' => 0,
+            'ignore_errors' => true,
+            'header' => implode("\r\n", $headers) . "\r\n",
+        ],
+    ]);
+    @file_get_contents($url, false, $context);
+    if (isset($http_response_header) && is_array($http_response_header)) {
+        foreach ($http_response_header as $line) {
+            if (stripos($line, 'location:') === 0) {
+                return trim(substr($line, 9));
+            }
+        }
+    }
+    return '';
+}
+
+// 网易云官方外链会 302 到 music.126.net 的音频地址；版权受限或下架的歌会跳回 404 页面
+function musicResolveOuterUrl($id) {
+    global $MUSIC_CONFIG;
+    $location = musicGetRedirectLocation(
+        'https://music.163.com/song/media/outer/url?id=' . rawurlencode((string)$id) . '.mp3',
+        $MUSIC_CONFIG['outer_timeout']
+    );
+    if ($location === '') return ['url' => '', 'blocked' => false];
+    if (strpos($location, '//') === 0) $location = 'https:' . $location;
+
+    $host = strtolower((string)parse_url($location, PHP_URL_HOST));
+    if ($host === 'music.163.com' || substr($host, -14) === '.music.163.com') {
+        return ['url' => '', 'blocked' => true];
+    }
+
+    $location = musicUpgradeHttps($location);
+    if (!musicIsAllowedNetUrl($location, true)) return ['url' => '', 'blocked' => false];
+    return ['url' => $location, 'blocked' => false];
+}
+
+function musicNormalizeOfficialSong($item) {
+    if (!is_array($item)) return null;
+    $id = isset($item['id']) && is_scalar($item['id']) ? (string)$item['id'] : '';
+    $name = isset($item['name']) && is_string($item['name']) ? $item['name'] : '';
+    if (!preg_match('/^\d{1,20}$/', $id) || $name === '') return null;
+
+    $artistParts = [];
+    if (isset($item['artists']) && is_array($item['artists'])) {
+        foreach ($item['artists'] as $artist) {
+            if (is_array($artist) && isset($artist['name']) && is_string($artist['name']) && $artist['name'] !== '') {
+                $artistParts[] = $artist['name'];
+            }
+        }
+    }
+
+    $albumName = '';
+    $picId = '';
+    if (isset($item['album']) && is_array($item['album'])) {
+        if (isset($item['album']['name']) && is_string($item['album']['name'])) {
+            $albumName = $item['album']['name'];
+        }
+        if (isset($item['album']['picId']) && is_scalar($item['album']['picId'])) {
+            $picId = preg_replace('/[^0-9]/', '', (string)$item['album']['picId']);
+        }
+    }
+
+    return [
+        'id' => $id,
+        'name' => musicCutText($name, 80),
+        'artist' => musicCutText(implode(' / ', $artistParts), 80, '未知歌手'),
+        'album' => musicCutText($albumName, 80),
+        'pic_id' => substr($picId, 0, 30),
+        'source' => 'netease',
+    ];
+}
+
+// 直连网易云搜索，接口快且字段和上游一致；失败时再回退到 GD Studio
+function musicSearchNeteaseOfficial($keyword, $limit) {
+    global $MUSIC_CONFIG;
+    $url = 'https://music.163.com/api/search/get/web?' . http_build_query([
+        's' => $keyword,
+        'type' => 1,
+        'limit' => $limit,
+        'offset' => 0,
+    ]);
+    $body = musicHttpGet($url, $MUSIC_CONFIG['timeout'], musicNeteaseHeaders());
+    if ($body === null) return null;
+
+    $data = json_decode($body, true);
+    if (!is_array($data) || !isset($data['result']) || !is_array($data['result'])) return null;
+    $songs = isset($data['result']['songs']) && is_array($data['result']['songs']) ? $data['result']['songs'] : [];
+
+    $results = [];
+    foreach ($songs as $item) {
+        $song = musicNormalizeOfficialSong($item);
+        if ($song === null) continue;
+        $results[] = $song;
+        if (count($results) >= $limit) break;
+    }
+    return $results;
+}
+
+function musicGetSongCover($songId) {
+    global $MUSIC_CONFIG;
+    $cacheFile = $MUSIC_CONFIG['cache_path'] . DIRECTORY_SEPARATOR . sha1('song-cover:' . $songId) . '.json';
+    if (is_file($cacheFile) && (time() - filemtime($cacheFile)) < $MUSIC_CONFIG['pic_cache_ttl']) {
+        $cached = json_decode(@file_get_contents($cacheFile), true);
+        if (is_array($cached) && !empty($cached['url']) && musicIsAllowedNetUrl($cached['url'])) {
+            return $cached['url'];
+        }
+    }
+
+    $url = 'https://music.163.com/api/song/detail/?' . http_build_query([
+        'id' => $songId,
+        'ids' => '[' . $songId . ']',
+    ]);
+    $body = musicHttpGet($url, $MUSIC_CONFIG['timeout'], musicNeteaseHeaders());
+    if ($body === null) return '';
+    $data = json_decode($body, true);
+    $picUrl = '';
+    if (is_array($data) && isset($data['songs'][0]['album']['picUrl']) && is_string($data['songs'][0]['album']['picUrl'])) {
+        $picUrl = musicUpgradeHttps(trim($data['songs'][0]['album']['picUrl']));
+    }
+    if ($picUrl === '' || !musicIsAllowedNetUrl($picUrl)) return '';
+
+    if (!is_dir($MUSIC_CONFIG['cache_path'])) {
+        @mkdir($MUSIC_CONFIG['cache_path'], 0755, true);
+    }
+    @file_put_contents($cacheFile, json_encode(['url' => $picUrl]), LOCK_EX);
+    return $picUrl;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -201,49 +376,58 @@ if ($action === 'search') {
     if ($limit < 1) $limit = 1;
     if ($limit > 15) $limit = 15;
 
-    $list = musicUpstream(
-        ['types' => 'search', 'name' => $keyword, 'count' => $limit, 'pages' => 1],
-        'search:' . md5($keyword . '|' . $limit),
-        $MUSIC_CONFIG['search_cache_ttl']
-    );
-    if ($list === null) {
-        musicJson(502, ['success' => false, 'message' => '音乐搜索服务暂时不可用，请稍后重试']);
-    }
+    $official = musicSearchNeteaseOfficial($keyword, $limit);
+    $results = is_array($official) ? $official : null;
 
-    $results = [];
-    foreach ($list as $item) {
-        if (!is_array($item)) continue;
-        $urlId = isset($item['url_id']) && $item['url_id'] !== '' ? (string)$item['url_id'] : (isset($item['id']) ? (string)$item['id'] : '');
-        if (!preg_match('/^[A-Za-z0-9_-]{1,32}$/', $urlId)) continue;
+    if ($results === null || count($results) === 0) {
+        $list = musicUpstream(
+            ['types' => 'search', 'name' => $keyword, 'count' => $limit, 'pages' => 1],
+            'search:' . md5($keyword . '|' . $limit),
+            $MUSIC_CONFIG['search_cache_ttl']
+        );
+        if (is_array($list)) {
+            $fallbackResults = [];
+            foreach ($list as $item) {
+                if (!is_array($item)) continue;
+                $urlId = isset($item['url_id']) && $item['url_id'] !== '' ? (string)$item['url_id'] : (isset($item['id']) ? (string)$item['id'] : '');
+                if (!preg_match('/^[A-Za-z0-9_-]{1,32}$/', $urlId)) continue;
 
-        $name = isset($item['name']) && is_string($item['name']) ? $item['name'] : '';
-        if ($name === '') continue;
+                $name = isset($item['name']) && is_string($item['name']) ? $item['name'] : '';
+                if ($name === '') continue;
 
-        $artist = '';
-        if (isset($item['artist'])) {
-            if (is_array($item['artist'])) {
-                $artistParts = [];
-                foreach ($item['artist'] as $part) {
-                    if (is_string($part) && $part !== '') $artistParts[] = $part;
+                $artist = '';
+                if (isset($item['artist'])) {
+                    if (is_array($item['artist'])) {
+                        $artistParts = [];
+                        foreach ($item['artist'] as $part) {
+                            if (is_string($part) && $part !== '') $artistParts[] = $part;
+                        }
+                        $artist = implode(' / ', $artistParts);
+                    } elseif (is_string($item['artist'])) {
+                        $artist = $item['artist'];
+                    }
                 }
-                $artist = implode(' / ', $artistParts);
-            } elseif (is_string($item['artist'])) {
-                $artist = $item['artist'];
+
+                $picId = isset($item['pic_id']) && is_scalar($item['pic_id']) ? preg_replace('/[^0-9]/', '', (string)$item['pic_id']) : '';
+
+                $fallbackResults[] = [
+                    'id' => $urlId,
+                    'name' => musicCutText($name, 80),
+                    'artist' => musicCutText($artist, 80, '未知歌手'),
+                    'album' => musicCutText(isset($item['album']) && is_string($item['album']) ? $item['album'] : '', 80),
+                    'pic_id' => $picId,
+                    'source' => 'netease',
+                ];
+            }
+            if (count($fallbackResults) > 0 || $results !== null) {
+                $results = $fallbackResults;
             }
         }
-
-        $picId = isset($item['pic_id']) && is_scalar($item['pic_id']) ? preg_replace('/[^0-9]/', '', (string)$item['pic_id']) : '';
-
-        $results[] = [
-            'id' => $urlId,
-            'name' => musicCutText($name, 80),
-            'artist' => musicCutText($artist, 80, '未知歌手'),
-            'album' => musicCutText(isset($item['album']) && is_string($item['album']) ? $item['album'] : '', 80),
-            'pic_id' => $picId,
-            'source' => 'netease',
-        ];
     }
 
+    if ($results === null) {
+        musicJson(502, ['success' => false, 'message' => '音乐搜索服务暂时不可用，请稍后重试']);
+    }
     musicJson(200, ['success' => true, 'data' => $results]);
 }
 
@@ -257,29 +441,42 @@ if ($action === 'url') {
         musicJson(400, ['success' => false, 'message' => '无效的歌曲 ID']);
     }
 
+    $outer = musicResolveOuterUrl($id);
+    if ($outer['url'] !== '') {
+        musicJson(200, [
+            'success' => true,
+            'data' => [
+                'url' => $outer['url'],
+                'br' => 128,
+                'size' => 0,
+            ],
+        ]);
+    }
+
     $data = null;
     $gotResponse = false;
-    $attempts = [320, 128, 128];
+    $attempts = [320, 128];
     foreach ($attempts as $index => $br) {
         $result = musicUpstream(['types' => 'url', 'id' => $id, 'br' => $br]);
         if (is_array($result)) {
             $gotResponse = true;
-            if (!empty($result['url'])) {
+            $candidate = isset($result['url']) ? (string)$result['url'] : '';
+            if ($candidate !== '' && musicIsAllowedNetUrl($candidate, true)) {
                 $data = $result;
                 break;
             }
         }
         if ($index < count($attempts) - 1) {
-            usleep(250000);
+            usleep(200000);
         }
     }
 
     $url = is_array($data) && isset($data['url']) ? (string)$data['url'] : '';
-    if ($url === '' || !musicIsAllowedNetUrl($url, true)) {
-        if (!$gotResponse) {
-            musicJson(502, ['success' => false, 'message' => '音源解析失败，请稍后重试']);
+    if ($url === '') {
+        if ($outer['blocked'] || $gotResponse) {
+            musicJson(404, ['success' => false, 'message' => '这首歌暂时没有可用音源']);
         }
-        musicJson(404, ['success' => false, 'message' => '这首歌暂时没有可用音源']);
+        musicJson(502, ['success' => false, 'message' => '音源解析失败，请稍后重试']);
     }
 
     musicJson(200, [
@@ -300,6 +497,18 @@ if ($action === 'cover') {
 
     $picId = isset($_GET['id']) ? preg_replace('/[^0-9]/', '', (string)$_GET['id']) : '';
     $picId = substr($picId, 0, 30);
+    $songId = isset($_GET['sid']) ? preg_replace('/[^0-9]/', '', (string)$_GET['sid']) : '';
+    $songId = substr($songId, 0, 20);
+
+    if ($songId !== '') {
+        $coverUrl = musicGetSongCover($songId);
+        if ($coverUrl !== '') {
+            header('Cache-Control: public, max-age=86400');
+            header('Location: ' . $coverUrl, true, 302);
+            exit;
+        }
+    }
+
     if ($picId !== '') {
         $data = musicUpstream(
             ['types' => 'pic', 'id' => $picId, 'size' => 200],

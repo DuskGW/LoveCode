@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122413';
+import { BACKEND_CONFIG } from './config.js?v=2026122521';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -95,8 +95,11 @@ function parseSavedMusic(raw) {
   };
 }
 
-export function getMusicCoverUrl(picId) {
-  return `${BACKEND_CONFIG.API_BASE}/music.php?action=cover&id=${encodeURIComponent(String(picId || ''))}`;
+export function getMusicCoverUrl(picId, songId = '') {
+  let url = `${BACKEND_CONFIG.API_BASE}/music.php?action=cover&id=${encodeURIComponent(String(picId || ''))}`;
+  const sid = String(songId || '').replace(/[^0-9]/g, '');
+  if (sid) url += `&sid=${encodeURIComponent(sid)}`;
+  return url;
 }
 
 export async function searchNeteaseMusic(keyword, limit = 8) {
@@ -123,7 +126,7 @@ export async function resolveMusicUrl(id) {
       url: `${BACKEND_CONFIG.API_BASE}/music.php?action=url&id=${encodeURIComponent(String(id))}`,
       method: 'GET',
       headers: { 'Cache-Control': 'no-cache' },
-      timeout: 20000
+      timeout: 25000
     });
     if (!response.data || !response.data.success || !response.data.data || !response.data.data.url) {
       throw new Error((response.data && response.data.message) || '音源解析失败');

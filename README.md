@@ -16,7 +16,7 @@
 - **配置摘要** - 创建完会列出这次选的所有设置
 - **一键分享** - 生成链接，朋友点开就能看
 - **响应式设计** - 手机上也能正常用
-- **网易云音乐** - 选完照片后可以搜索歌曲、试听并截取片段，也可以点「不用音乐」跳过；音乐地址通过开源的 music-api 解析
+- **网易云音乐** - 选完照片后可以搜索歌曲、试听并截取片段，也可以点「不用音乐」跳过；优先直连网易云官方接口，失败时再走开源的 GD Studio Music API
 
 ## 快速开始
 
@@ -161,7 +161,7 @@ A: 分享数据默认 7 天过期，且保存在 `backend/storage/`。确认该�
 A: 检查 `php.ini` 的 `post_max_size` 和 `upload_max_filesize`，建议设为 `8M` 以上。
 
 **Q: 背景音乐无法播放？**
-A: 音乐地址由服务器通过 `backend/music.php` 解析，先确认服务器能访问外网、PHP 开启了 cURL 或 `allow_url_fopen`；浏览器要求用户交互后才能播放音频，点击播放页的音乐按钮即可。选音乐时点「不用音乐，继续下一步」就会跳过音频，播放页也会隐藏音乐按钮。
+A: 音乐地址由服务器通过 `backend/music.php` 解析，先确认服务器能访问外网（`music.163.com`，失败时会再尝试 `music-api.gdstudio.xyz`）、PHP 开启了 cURL 或 `allow_url_fopen`；浏览器要求用户交互后才能播放音频，点击播放页的音乐按钮即可。选音乐时点「不用音乐，继续下一步」就会跳过音频，播放页也会隐藏音乐按钮。
 
 ## 本地开发
 
@@ -219,7 +219,7 @@ LoveCode/
 - **图标 / HTTP**: FontAwesome、Axios（均已本地化，无 CDN 依赖）
 - **动画**: CSS Keyframes + JavaScript（飘升 / 飘落）
 - **后端**: PHP + JSON 文件存储
-- **音乐解析**: 开源的 GD Studio Music API（由 `backend/music.php` 代理转发）
+- **音乐解析**: 网易云官方接口 + GD Studio Music API（由 `backend/music.php` 代理转发）
 - **图片处理**: Canvas API
 
 前端依赖都放在项目里，断网也能打开页面。

@@ -1,12 +1,12 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122413';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122413';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122413';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122413';
-import { initSnow } from './snow.js?v=2026122413';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122413';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122413';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122521';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122521';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122521';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122521';
+import { initSnow } from './snow.js?v=2026122521';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122521';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122521';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -737,7 +737,7 @@ function showMusicOptions() {
       <div id="music-editor" class="music-editor hidden"></div>
       <button id="music-confirm-btn" class="chat-choice w-full chat-action-spaced" type="button" disabled>用这首歌，继续下一步</button>
       <button id="music-skip-btn" class="music-skip-btn" type="button">不用音乐，继续下一步</button>
-      <p class="music-source-note">音乐来自网易云音乐，通过开源 music-api 解析，仅用于个人祝福页试听</p>
+      <p class="music-source-note">音乐来自网易云音乐，仅用于个人祝福页试听与播放</p>
     </div>
   `;
 
@@ -810,7 +810,7 @@ function renderMusicResults(list) {
     button.type = 'button';
     button.className = 'music-result';
     button.dataset.index = String(index);
-    const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+    const coverUrl = (song.pic_id || song.id) ? getMusicCoverUrl(song.pic_id || '', song.id) : '';
     button.innerHTML = `
       ${coverUrl ? `<img class="music-cover" src="${coverUrl}" alt="" loading="lazy">` : '<span class="music-cover music-cover-empty"><i class="fa fa-music"></i></span>'}
       <span class="music-result-meta">
@@ -840,7 +840,7 @@ function renderMusicEditorLoading(song) {
   const editor = document.getElementById('music-editor');
   if (!editor) return;
   editor.classList.remove('hidden');
-  const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+  const coverUrl = (song.pic_id || song.id) ? getMusicCoverUrl(song.pic_id || '', song.id) : '';
   editor.innerHTML = `
     <div class="music-now">
       ${coverUrl ? `<img class="music-now-cover" src="${coverUrl}" alt="">` : '<span class="music-now-cover music-cover-empty"><i class="fa fa-music"></i></span>'}
@@ -932,7 +932,7 @@ function renderMusicEditorReady(song) {
   const minClip = Math.min(5, total);
   draft.start = Math.max(0, Math.min(Math.floor(draft.start), total - minClip));
   draft.end = Math.max(draft.start + minClip, Math.min(Math.floor(draft.end), total));
-  const coverUrl = song.pic_id ? getMusicCoverUrl(song.pic_id) : '';
+  const coverUrl = (song.pic_id || song.id) ? getMusicCoverUrl(song.pic_id || '', song.id) : '';
 
   editor.innerHTML = `
     <div class="music-now">
