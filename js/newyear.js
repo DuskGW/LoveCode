@@ -2,7 +2,7 @@
  * 元旦限定播放页：祝福文字慢慢聚成「2027」，夜空里有烟花和金色光点；
  * 聚成后点数字或「散烟花」按钮会散成旋转的烟花星河，再点一下重新聚成数字。
  */
-import { FONT_STYLES } from './config.js?v=2026122801';
+import { FONT_STYLES } from './config.js?v=2026122803';
 
 const NY_PALETTE = [
   { bg: '#C9383F', fg: '#FFF6E4', glow: 'rgba(231,83,90,0.6)' },

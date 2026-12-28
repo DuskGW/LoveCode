@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122801';
+import { BACKEND_CONFIG } from './config.js?v=2026122803';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -257,9 +257,27 @@ export async function loadConfigFromBackend(shareId) {
     };
   } catch (error) {
     console.error('云端加载失败:', error);
-    showToast('加载失败：' + error.message, 'error');
+    const serverMessage = error.response && error.response.data && error.response.data.message;
+    showToast('加载失败：' + (serverMessage || error.message), 'error');
     return false;
   }
+}
+
+export async function getPublicSettings() {
+  try {
+    const response = await axios({
+      url: `${BACKEND_CONFIG.API_BASE}/settings.php`,
+      method: 'GET',
+      headers: { 'Cache-Control': 'no-cache' },
+      timeout: 5000
+    });
+    if (response.data && response.data.success && response.data.data) {
+      return response.data.data;
+    }
+  } catch (error) {
+    console.warn('读取站点设置失败:', error.message);
+  }
+  return null;
 }
 
 export async function incrementViewCount(shareId) {

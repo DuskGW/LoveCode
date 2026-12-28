@@ -13,7 +13,7 @@
   <script src="js/vendor/tailwind.js"></script>
   <link href="css/font-awesome.min.css" rel="stylesheet">
   <script src="js/vendor/axios.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=2026122801">
+  <link rel="stylesheet" href="css/style.css?v=2026122803">
   
   <script>
     tailwind.config = {
@@ -69,6 +69,7 @@
   <audio id="background-music" preload="none" playsinline webkit-playsinline x5-playsinline></audio>
 
   <div id="control-panel">
+    <div id="site-announcement" class="site-announcement hidden" role="status"></div>
     <section id="step1" class="home-screen">
       <div class="home-card">
         <div class="home-intro">
@@ -99,6 +100,14 @@
               <span class="home-btn-text">
                 <strong>给朋友</strong>
                 <small>写给重要的人</small>
+              </span>
+              <i class="fa fa-chevron-right home-btn-arrow"></i>
+            </button>
+            <button id="btn-xmas" class="home-btn home-btn-xmas">
+              <span class="home-btn-icon"><i class="fa fa-tree"></i></span>
+              <span class="home-btn-text">
+                <strong>圣诞限定</strong>
+                <small>送一份圣诞祝福</small>
               </span>
               <i class="fa fa-chevron-right home-btn-arrow"></i>
             </button>
@@ -236,6 +245,15 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=2026122801"></script>
+  <div id="maintenance-overlay" class="maintenance-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="maintenance-title">
+    <div class="maintenance-card">
+      <div class="maintenance-icon"><i class="fa fa-wrench"></i></div>
+      <h2 id="maintenance-title">站点维护中</h2>
+      <p id="maintenance-message">站点正在维护升级，稍后再来看看吧。</p>
+      <button type="button" id="maintenance-refresh" class="maintenance-refresh"><i class="fa fa-refresh"></i> 刷新页面</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js?v=2026122803"></script>
 </body>
 </html>

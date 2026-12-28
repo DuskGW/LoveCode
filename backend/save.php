@@ -1,5 +1,6 @@
 <?php
 header('Content-Type: application/json');
+require_once __DIR__ . '/common.php';
 
 function getAllowedOrigin() {
     $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
@@ -26,6 +27,8 @@ $config = [
     'rate_limit_max' => 10,
     'rate_limit_window' => 60,
 ];
+$siteSettings = lc_get_site_settings();
+$config['expire_time'] = max(1, min(30, (int)$siteSettings['defaultExpireDays'])) * 24 * 60 * 60;
 
 if (!is_dir($config['storage_path'])) {
     mkdir($config['storage_path'], 0755, true);
@@ -157,6 +160,15 @@ if (mt_rand(1, 10) === 1) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
+    exit;
+}
+
+if (!empty($siteSettings['maintenance'])) {
+    http_response_code(503);
+    echo json_encode([
+        'success' => false,
+        'message' => $siteSettings['maintenanceMessage']
+    ]);
     exit;
 }
 

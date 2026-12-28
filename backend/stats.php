@@ -1,5 +1,6 @@
 <?php
 header('Content-Type: application/json');
+require_once __DIR__ . '/common.php';
 
 function getAllowedOrigin() {
     $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
@@ -177,6 +178,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!isset($configData['viewCount'])) {
         $configData['viewCount'] = 0;
+    }
+
+    if (!empty($configData['paused'])) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => '该分享已被站长暂停访问'
+        ]);
+        exit;
+    }
+
+    if (isset($configData['expire']) && is_numeric($configData['expire']) && lc_now_ms() > $configData['expire']) {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(410);
+        echo json_encode([
+            'success' => false,
+            'message' => '配置已过期'
+        ]);
+        exit;
     }
 
     if ($action === 'view') {

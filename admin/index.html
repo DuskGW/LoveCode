@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#241E1B">
+  <title>LoveCode 管理后台</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23241E1B'/><text x='16' y='23' text-anchor='middle' font-size='19' fill='%23F7E8D8' font-family='serif'>L</text></svg>">
+  <link rel="stylesheet" href="../css/font-awesome.min.css">
+  <link rel="stylesheet" href="admin.css?v=2026122803">
+</head>
+<body>
+  <div id="login-view" class="login-view">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="brand-mark">L</span>
+        <div>
+          <strong>LoveCode</strong>
+          <span>管理后台</span>
+        </div>
+      </div>
+      <h1>欢迎回来</h1>
+      <p class="login-desc">登录后可查看分享数据、管理已生成内容、调整站点设置与备份数据。</p>
+      <form id="login-form" autocomplete="off">
+        <label class="field">
+          <span>管理员账号</span>
+          <input id="login-username" name="username" type="text" value="admin" autocomplete="username" required>
+        </label>
+        <label class="field">
+          <span>登录密码</span>
+          <input id="login-password" name="password" type="password" placeholder="请输入后台密码" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="form-error hidden"></p>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">
+          <i class="fa fa-sign-in" aria-hidden="true"></i>
+          <span>登录后台</span>
+        </button>
+      </form>
+      <a class="login-back" href="/"><i class="fa fa-arrow-left" aria-hidden="true"></i> 返回 LoveCode 首页</a>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-view hidden">
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark">L</span>
+        <div>
+          <strong>LoveCode</strong>
+          <span>管理后台</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" aria-label="后台导航">
+        <button type="button" class="nav-item" data-tab="dashboard">
+          <i class="fa fa-th-large" aria-hidden="true"></i><span>概览</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="shares">
+          <i class="fa fa-paper-plane" aria-hidden="true"></i><span>分享管理</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="settings">
+          <i class="fa fa-sliders" aria-hidden="true"></i><span>站点设置</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="tools">
+          <i class="fa fa-database" aria-hidden="true"></i><span>数据维护</span>
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="/" target="_blank" rel="noopener"><i class="fa fa-external-link" aria-hidden="true"></i>访问前台</a>
+        <button type="button" id="logout-btn"><i class="fa fa-sign-out" aria-hidden="true"></i>退出登录</button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-title">
+          <button type="button" id="mobile-menu-btn" class="icon-btn mobile-only" aria-label="打开导航">
+            <i class="fa fa-bars" aria-hidden="true"></i>
+          </button>
+          <div>
+            <h1 id="page-title">概览</h1>
+            <p id="page-subtitle">站点分享数据与运行状态</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="admin-badge"><i class="fa fa-user-circle" aria-hidden="true"></i><span id="admin-name">admin</span></span>
+          <button type="button" id="refresh-btn" class="icon-btn" title="刷新当前页面" aria-label="刷新当前页面">
+            <i class="fa fa-refresh" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <div id="password-banner" class="password-banner hidden">
+        <span><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> 当前仍在使用初始密码，建议先到「站点设置」修改登录密码。</span>
+        <button type="button" id="banner-goto-settings" class="link-btn">去修改</button>
+      </div>
+
+      <main id="view" class="view"></main>
+    </div>
+  </div>
+
+  <div id="modal-root" class="modal-root hidden" aria-hidden="true"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script type="module" src="admin.js?v=2026122803"></script>
+</body>
+</html>

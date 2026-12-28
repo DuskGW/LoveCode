@@ -1,13 +1,13 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122801';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122801';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122801';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122801';
-import { initSnow } from './snow.js?v=2026122801';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122801';
-import { startNewYearScene, stopNewYearScene, pauseNewYearScene, resumeNewYearScene, toggleNewYearScene, hitTestNewYear, getNewYearCountdownInfo } from './newyear.js?v=2026122801';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122801';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl, getPublicSettings } from './api.js?v=2026122803';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122803';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122803';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122803';
+import { initSnow } from './snow.js?v=2026122803';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122803';
+import { startNewYearScene, stopNewYearScene, pauseNewYearScene, resumeNewYearScene, toggleNewYearScene, hitTestNewYear, getNewYearCountdownInfo } from './newyear.js?v=2026122803';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122803';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -76,7 +76,8 @@ document.addEventListener('DOMContentLoaded', () => {
   tryCleanupOldStorage();
   setupGlobalErrorHandler();
   applyTheme(stateManager.get('theme') || '');
-  
+  applySiteSettings();
+
   const urlParams = new URLSearchParams(window.location.search);
   const shareId = urlParams.get('id');
 
@@ -157,6 +158,37 @@ function updateNewYearBadge() {
   badge.textContent = `🎆 ${info.text}`;
 }
 
+function applySiteSettings() {
+  const shareId = new URLSearchParams(window.location.search).get('id');
+  getPublicSettings().then(settings => {
+    if (!settings) return;
+    if (typeof settings.siteTitle === 'string' && settings.siteTitle.trim()) {
+      document.title = settings.siteTitle.trim();
+    }
+    const xmasBtn = document.getElementById('btn-xmas');
+    if (xmasBtn) xmasBtn.classList.toggle('hidden', settings.showChristmas === false);
+    const newYearBtn = document.getElementById('btn-newyear');
+    if (newYearBtn) newYearBtn.classList.toggle('hidden', settings.showNewYear === false);
+    const announcement = document.getElementById('site-announcement');
+    if (announcement) {
+      const text = typeof settings.announcement === 'string' ? settings.announcement.trim() : '';
+      if (text) {
+        announcement.innerHTML = `<i class="fa fa-bullhorn" aria-hidden="true"></i><span>${escapeHtml(text)}</span>`;
+        announcement.classList.remove('hidden');
+      } else {
+        announcement.classList.add('hidden');
+      }
+    }
+    if (settings.maintenance === true && !shareId) {
+      const overlay = document.getElementById('maintenance-overlay');
+      const msg = document.getElementById('maintenance-message');
+      if (msg) msg.textContent = (settings.maintenanceMessage || '').trim() || '站点正在维护升级，稍后再来看看吧。';
+      if (overlay) overlay.classList.remove('hidden');
+      document.body.classList.add('maintenance-mode');
+    }
+  });
+}
+
 function initEventListeners() {
   document.getElementById('btn-self').addEventListener('click', () => {
     stateManager.set('theme', '');
@@ -177,6 +209,16 @@ function initEventListeners() {
     openChatPanel();
     currentChatStage = CHAT_STAGES.NAME;
     showBotMessage('好的！那请问你朋友的名字是什么呢？', CHAT_STAGES.NAME);
+  });
+
+  document.getElementById('btn-xmas').addEventListener('click', () => {
+    stateManager.set('theme', 'christmas');
+    stateManager.set('isFriend', true);
+    stateManager.set('selectedColor', 'random');
+    applyTheme('christmas');
+    openChatPanel();
+    currentChatStage = CHAT_STAGES.NAME;
+    showBotMessage('🎄 圣诞快乐！这是圣诞限定入口，把节日祝福送给重要的人吧~ 先告诉我，这份祝福要送给谁呢？', CHAT_STAGES.NAME);
   });
 
   document.getElementById('btn-newyear').addEventListener('click', () => {
@@ -201,6 +243,8 @@ function initEventListeners() {
   document.getElementById('restart-btn').addEventListener('click', restart);
 
   document.getElementById('play-pause').addEventListener('click', togglePlayPause);
+  const maintenanceRefresh = document.getElementById('maintenance-refresh');
+  if (maintenanceRefresh) maintenanceRefresh.addEventListener('click', () => window.location.reload());
   document.getElementById('play-fullscreen').addEventListener('click', toggleFullscreen);
   document.getElementById('play-music').addEventListener('click', toggleBackgroundMusic);
   const treeToggleBtn = document.getElementById('play-tree-toggle');

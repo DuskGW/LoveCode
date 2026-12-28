@@ -1,5 +1,6 @@
 <?php
 header('Content-Type: application/json');
+require_once __DIR__ . '/common.php';
 
 function getAllowedOrigin() {
     $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
@@ -77,7 +78,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         exit;
     }
 
-    header('Cache-Control: public, max-age=' . $max_age);
+    if (!empty($data['paused'])) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'message' => '该分享已被站长暂停访问'
+        ]);
+        exit;
+    }
+
+    header('Cache-Control: no-store, no-cache, must-revalidate');
     header('Last-Modified: ' . gmdate('D, d M Y H:i:s', filemtime($filePath)) . ' GMT');
 
     echo json_encode([
