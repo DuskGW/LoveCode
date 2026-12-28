@@ -444,6 +444,7 @@ if ($action === 'dashboard') {
     $now = lc_now_ms();
     $todayStart = strtotime('today') * 1000;
     $soonEnd = $now + 3 * 86400 * 1000;
+    $rangeDays = isset($input['days']) && in_array((int)$input['days'], [7, 14, 30], true) ? (int)$input['days'] : 7;
     $stats = [
         'total' => count($items),
         'active' => 0,
@@ -470,7 +471,7 @@ if ($action === 'dashboard') {
     }
 
     $daily = [];
-    for ($i = 6; $i >= 0; $i--) {
+    for ($i = $rangeDays - 1; $i >= 0; $i--) {
         $dayStart = strtotime("-$i day 00:00");
         $dayEnd = $dayStart + 86400;
         $count = 0;
@@ -478,7 +479,11 @@ if ($action === 'dashboard') {
             $ts = (int)($item['createTime'] / 1000);
             if ($ts >= $dayStart && $ts < $dayEnd) $count++;
         }
-        $daily[] = ['label' => date('m-d', $dayStart), 'count' => $count];
+        $daily[] = [
+            'date' => date('Y-m-d', $dayStart),
+            'label' => date('m-d', $dayStart),
+            'count' => $count,
+        ];
     }
 
     $byViews = $items;
@@ -520,6 +525,7 @@ if ($action === 'dashboard') {
         'data' => [
             'stats' => $stats,
             'daily' => $daily,
+            'rangeDays' => $rangeDays,
             'topShares' => $topShares,
             'recentShares' => $recentShares,
             'activity' => adminReadActivity(10),
@@ -546,6 +552,8 @@ if ($action === 'list') {
     $qLower = function_exists('mb_strtolower') ? mb_strtolower($q, 'UTF-8') : strtolower($q);
     $themeFilter = isset($input['theme']) && in_array($input['theme'], ['standard', 'christmas', 'newyear'], true) ? $input['theme'] : '';
     $statusFilter = isset($input['status']) && in_array($input['status'], ['active', 'paused', 'expired'], true) ? $input['status'] : '';
+    $dateFilter = isset($input['date']) && is_string($input['date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $input['date']) ? $input['date'] : '';
+    $flagFilter = isset($input['flag']) && in_array($input['flag'], ['expiring', 'music', 'images'], true) ? $input['flag'] : '';
     $sort = isset($input['sort']) ? (string)$input['sort'] : 'newest';
     if (!in_array($sort, ['newest', 'oldest', 'views', 'expireAsc', 'expireDesc'], true)) $sort = 'newest';
     $page = isset($input['page']) && is_numeric($input['page']) ? max(1, (int)$input['page']) : 1;
@@ -553,6 +561,8 @@ if ($action === 'list') {
     $pageSize = max(5, min(50, $pageSize));
 
     $all = adminScanShares();
+    $now = lc_now_ms();
+    $expiringEnd = $now + 3 * 86400 * 1000;
     $filtered = [];
     $summaryStats = ['total' => 0, 'active' => 0, 'paused' => 0, 'expired' => 0, 'totalViews' => 0];
     foreach ($all as $item) {
@@ -560,6 +570,10 @@ if ($action === 'list') {
         $themeKey = $item['theme'] === '' ? 'standard' : $item['theme'];
         if ($themeFilter !== '' && $themeKey !== $themeFilter) continue;
         if ($statusFilter !== '' && $item['status'] !== $statusFilter) continue;
+        if ($dateFilter !== '' && date('Y-m-d', (int)($item['createTime'] / 1000)) !== $dateFilter) continue;
+        if ($flagFilter === 'expiring' && !($item['status'] === 'active' && $item['expire'] > $now && $item['expire'] <= $expiringEnd)) continue;
+        if ($flagFilter === 'music' && empty($item['hasMusic'])) continue;
+        if ($flagFilter === 'images' && (int)$item['imageCount'] <= 0) continue;
         $filtered[] = $item;
         $summaryStats['total']++;
         $summaryStats[$item['status']]++;

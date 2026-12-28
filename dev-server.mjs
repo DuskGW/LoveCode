@@ -544,6 +544,11 @@ async function handleAdmin(req, res, url) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const todayStart = today.getTime();
     const soonEnd = now + 3 * 86400 * 1000;
+    const rangeDays = [7, 14, 30].includes(Number(input.days)) ? Number(input.days) : 7;
+    const localDate = (ms) => {
+      const dt = new Date(ms);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    };
     const stats = {
       total: items.length, active: 0, paused: 0, expired: 0, totalViews: 0, todayNew: 0,
       expiringSoon: 0, withMusic: 0, withImages: 0,
@@ -562,12 +567,12 @@ async function handleAdmin(req, res, url) {
       shareBytes += item.size;
     }
     const daily = [];
-    for (let i = 6; i >= 0; i--) {
+    for (let i = rangeDays - 1; i >= 0; i--) {
       const start = todayStart - i * 86400 * 1000;
       const end = start + 86400 * 1000;
       const count = items.filter(item => item.createTime >= start && item.createTime < end).length;
       const d = new Date(start);
-      daily.push({ label: `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count });
+      daily.push({ date: localDate(start), label: `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count });
     }
     const topShares = [...items].sort((a, b) => b.viewCount - a.viewCount).filter(i => i.viewCount > 0).slice(0, 5).map(stripInternal);
     const recentShares = [...items].sort((a, b) => b.createTime - a.createTime).slice(0, 6).map(stripInternal);
@@ -581,7 +586,7 @@ async function handleAdmin(req, res, url) {
     return sendJson(res, 200, {
       success: true,
       data: {
-        stats, daily, topShares, recentShares,
+        stats, daily, rangeDays, topShares, recentShares,
         activity: readActivity(10),
         storage: {
           storageFiles: storageStat.count,
@@ -606,16 +611,28 @@ async function handleAdmin(req, res, url) {
     const qLower = q.toLowerCase();
     const themeFilter = ['standard', 'christmas', 'newyear'].includes(input.theme) ? input.theme : '';
     const statusFilter = ['active', 'paused', 'expired'].includes(input.status) ? input.status : '';
+    const dateFilter = typeof input.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : '';
+    const flagFilter = ['expiring', 'music', 'images'].includes(input.flag) ? input.flag : '';
     const sort = ['newest', 'oldest', 'views', 'expireAsc', 'expireDesc'].includes(input.sort) ? input.sort : 'newest';
     let page = Number.isFinite(Number(input.page)) ? Math.max(1, Math.floor(Number(input.page))) : 1;
     const pageSize = Number.isFinite(Number(input.pageSize)) ? Math.max(5, Math.min(50, Math.floor(Number(input.pageSize)))) : 10;
     const filtered = [];
     const summaryStats = { total: 0, active: 0, paused: 0, expired: 0, totalViews: 0 };
+    const nowMs = Date.now();
+    const expiringEnd = nowMs + 3 * 86400 * 1000;
+    const localDateOf = (ms) => {
+      const dt = new Date(ms);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    };
     for (const item of scanShares()) {
       if (qLower && !item._search.includes(qLower)) continue;
       const themeKey = item.theme || 'standard';
       if (themeFilter && themeKey !== themeFilter) continue;
       if (statusFilter && item.status !== statusFilter) continue;
+      if (dateFilter && localDateOf(item.createTime) !== dateFilter) continue;
+      if (flagFilter === 'expiring' && !(item.status === 'active' && item.expire > nowMs && item.expire <= expiringEnd)) continue;
+      if (flagFilter === 'music' && !item.hasMusic) continue;
+      if (flagFilter === 'images' && !(item.imageCount > 0)) continue;
       filtered.push(item);
       summaryStats.total += 1;
       summaryStats[item.status] += 1;

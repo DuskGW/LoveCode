@@ -4,8 +4,10 @@ const state = {
   user: null,
   tab: 'dashboard',
   dashboard: null,
+  dashboardRange: 7,
+  dashboardAnimated: false,
   shares: null,
-  filters: { q: '', theme: '', status: '', sort: 'newest', page: 1, pageSize: 10 },
+  filters: { q: '', theme: '', status: '', sort: 'newest', page: 1, pageSize: 10, date: '', flag: '' },
   selected: new Set(),
   settings: null,
   detail: null,
@@ -19,8 +21,11 @@ const TAB_META = {
   tools: { title: '数据维护', subtitle: '清理、导出备份与存储状态' }
 };
 
-const THEME_LABELS = { '': '标准', christmas: '圣诞限定', newyear: '元旦限定' };
+const THEME_LABELS = { '': '标准', standard: '标准', christmas: '圣诞限定', newyear: '元旦限定' };
+const THEME_NAMES = { standard: '标准分享', christmas: '圣诞限定', newyear: '元旦限定' };
+const THEME_COLORS = { standard: '#C0482F', christmas: '#2F7D5B', newyear: '#D39A3D' };
 const STATUS_LABELS = { active: '有效', paused: '已暂停', expired: '已过期' };
+const FLAG_LABELS = { expiring: '3 天内到期', music: '带音乐', images: '带图片' };
 const BUBBLE_LABELS = { classic: '经典气泡', letter: '信笺磨砂', jelly: '水光果冻', starlit: '玻璃星河', memo: '手账纸签' };
 const FONT_LABELS = { round: '清新圆体', serif: '优雅宋体', sans: '现代黑体', kai: '手写楷体' };
 const ANIMATION_LABELS = { float: '飘升', fall: '飘落' };
@@ -73,6 +78,49 @@ function fmtBytes(bytes) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`;
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function smoothPath(points) {
+  if (!points.length) return '';
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function animateNumbers(root) {
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return;
+  root.querySelectorAll('[data-countup]').forEach(node => {
+    const target = Number(node.dataset.countup) || 0;
+    if (target <= 0 || target > 1000000) return;
+    const finalText = node.textContent;
+    const started = performance.now();
+    const duration = 620;
+    const tick = now => {
+      const p = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      node.textContent = String(Math.round(target * eased));
+      if (p < 1) requestAnimationFrame(tick);
+      else node.textContent = finalText;
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 function themeBadge(theme) {
@@ -246,15 +294,20 @@ function renderError(error) {
   if (btn) btn.addEventListener('click', loadCurrentTab);
 }
 
-function statCard(label, value, foot, icon, tone = '') {
+function statCard(label, value, foot, icon, tone = '', opts = {}) {
+  const cls = `stat-card${opts.button ? ' stat-btn' : ''}`;
+  const attrs = opts.attrs ? ` ${opts.attrs}` : '';
+  const roleAttrs = opts.button ? ' role="button" tabindex="0"' : '';
+  const toneAttr = tone ? ` data-tone="${tone}"` : '';
+  const countAttr = opts.count !== undefined && Number.isFinite(Number(opts.count)) ? ` data-countup="${Number(opts.count)}"` : '';
   return `
-    <div class="stat-card" ${tone ? `data-tone="${tone}"` : ''}>
+    <div class="${cls}"${toneAttr}${roleAttrs}${attrs}>
       <div class="stat-top">
         <span class="stat-label">${esc(label)}</span>
         <span class="stat-icon"><i class="fa ${icon}" aria-hidden="true"></i></span>
       </div>
-      <div class="stat-value">${esc(value)}</div>
-      <div class="stat-foot">${esc(foot)}</div>
+      <div class="stat-value"${countAttr}>${esc(value)}</div>
+      <div class="stat-foot">${esc(foot)}${opts.button ? ' <i class="fa fa-arrow-right stat-go" aria-hidden="true"></i>' : ''}</div>
     </div>
   `;
 }
@@ -276,26 +329,135 @@ function activityList(items) {
 }
 
 /* ---------- 概览 ---------- */
-async function loadDashboard() {
+async function loadDashboard(days = state.dashboardRange) {
   renderLoading();
   try {
-    const data = await request('dashboard');
+    const data = await request('dashboard', { days });
     state.dashboard = data;
+    state.dashboardRange = data.rangeDays || days || 7;
     renderDashboard(data);
   } catch (error) {
     renderError(error);
   }
 }
 
+function renderTrendChart(daily, rangeDays) {
+  const W = 640;
+  const H = 220;
+  const padL = 38;
+  const padR = 18;
+  const padT = 18;
+  const padB = 32;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const list = Array.isArray(daily) ? daily : [];
+  const counts = list.map(d => Number(d.count) || 0);
+  const rawMax = Math.max(1, ...counts);
+  const niceMax = rawMax <= 4 ? 4 : Math.ceil(rawMax / 4) * 4;
+  const step = niceMax / 4;
+  const xFor = i => (list.length <= 1 ? padL + plotW / 2 : padL + (i / (list.length - 1)) * plotW);
+  const yFor = c => padT + plotH * (1 - c / niceMax);
+  const points = list.map((d, i) => ({
+    date: d.date || '',
+    label: d.label || '',
+    count: Number(d.count) || 0,
+    x: xFor(i),
+    y: yFor(Number(d.count) || 0)
+  }));
+  const linePath = smoothPath(points);
+  const baseline = padT + plotH;
+  const areaPath = points.length
+    ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${baseline.toFixed(1)} L ${points[0].x.toFixed(1)} ${baseline.toFixed(1)} Z`
+    : '';
+  const gridLines = [0, 1, 2, 3, 4].map(g => {
+    const val = Math.round(step * g);
+    const y = padT + plotH * (1 - g / 4);
+    return `<line class="chart-grid" x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"></line>
+      <text class="chart-axis-text" x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${val}</text>`;
+  }).join('');
+  const labelEvery = list.length > 21 ? 5 : list.length > 10 ? 2 : 1;
+  const xLabels = points.map((p, i) => {
+    const isLast = i === points.length - 1;
+    if (!isLast) {
+      if (i % labelEvery !== 0) return '';
+      if (points.length - 1 - i < labelEvery) return '';
+    }
+    return `<text class="chart-axis-text" x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(p.label)}</text>`;
+  }).join('');
+  const dots = points.map(p => `
+    <g class="chart-dot" tabindex="0" role="button" data-chart-date="${esc(p.date)}" data-date="${esc(p.date)}" data-count="${p.count}" data-x="${p.x.toFixed(1)}" data-y="${p.y.toFixed(1)}" aria-label="${esc(p.date)} 新增 ${p.count} 条，点击查看">
+      <circle class="chart-halo" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="11"></circle>
+      <circle class="chart-hit" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="16"></circle>
+      <circle class="chart-point" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5"></circle>
+    </g>
+  `).join('');
+  return `
+    <div class="chart-scroll">
+      <div class="trend-chart" data-chart-range="${rangeDays}">
+        <svg class="trend-svg range-${rangeDays}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="近 ${rangeDays} 天新增分享趋势">
+          <defs>
+            <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#C0482F" stop-opacity="0.24"></stop>
+              <stop offset="100%" stop-color="#C0482F" stop-opacity="0.02"></stop>
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          ${areaPath ? `<path class="trend-area" d="${areaPath}"></path>` : ''}
+          ${linePath ? `<path class="trend-line" d="${linePath}"></path>` : ''}
+          ${dots}
+          ${xLabels}
+        </svg>
+        <div class="chart-tip" role="status"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderThemeDonut(themes, themeTotal, pct) {
+  const radius = 48;
+  const C = 2 * Math.PI * radius;
+  let offset = 0;
+  const keys = ['standard', 'christmas', 'newyear'];
+  const segs = keys.map(key => {
+    const count = themes[key] || 0;
+    if (count <= 0 || themeTotal <= 0) return '';
+    const len = C * (count / themeTotal);
+    const dash = `${len.toFixed(2)} ${(C - len).toFixed(2)}`;
+    const off = (-offset).toFixed(2);
+    offset += len;
+    return `<circle class="donut-seg donut-${key}" data-theme-key="${key}" cx="70" cy="70" r="${radius}" fill="none" stroke="${THEME_COLORS[key]}" stroke-width="14" stroke-dasharray="0 ${C.toFixed(2)}" data-dash="${dash}" data-offset="${off}" tabindex="0" role="button" aria-label="${THEME_NAMES[key]} ${count} 条，点击查看"></circle>`;
+  }).join('');
+  const legends = keys.map(key => {
+    const count = themes[key] || 0;
+    return `<button type="button" class="theme-btn" data-theme-drill="${key}" data-theme-hover="${key}">
+      <span class="theme-btn-top"><span class="theme-row-label"><i class="dot dot-${key}"></i>${THEME_NAMES[key]}</span><strong>${count} 条 · ${pct(count)}%</strong></span>
+      <span class="theme-mini-track"><i class="theme-mini-fill fill-${key}" style="width:${pct(count)}%"></i></span>
+    </button>`;
+  }).join('');
+  return `<div class="donut-layout">
+    <div class="donut-box ${themeTotal > 0 ? '' : 'is-empty'}">
+      <svg class="donut-svg" viewBox="0 0 140 140" role="img" aria-label="主题分布">
+        <circle cx="70" cy="70" r="${radius}" fill="none" stroke="#EEE7DE" stroke-width="14"></circle>
+        <g transform="rotate(-90 70 70)">${segs}</g>
+      </svg>
+      <div class="donut-center">
+        <strong data-donut-value>${themeTotal}</strong>
+        <span data-donut-label>${themeTotal > 0 ? '总分享' : '暂无分享'}</span>
+      </div>
+    </div>
+    <div class="theme-list">${legends}</div>
+  </div>`;
+}
+
 function renderDashboard(data) {
   const s = data.stats;
-  const maxDaily = Math.max(1, ...data.daily.map(d => d.count));
+  const rangeDays = data.rangeDays || state.dashboardRange || 7;
   const themes = s.themeCounts || { standard: 0, christmas: 0, newyear: 0 };
   const themeTotal = themes.standard + themes.christmas + themes.newyear;
   const pct = n => (themeTotal > 0 ? Math.round((n / themeTotal) * 100) : 0);
   const avgViews = s.total > 0 ? (s.totalViews / s.total).toFixed(1) : '0';
   const recentRows = (data.recentShares || []).map(item => `
-    <tr>
+    <tr class="clickable-row" data-detail-id="${esc(item.id)}" title="点击查看详情">
       <td><button type="button" class="link-btn id-mono" data-detail-id="${esc(item.id)}">${esc(item.id)}</button></td>
       <td><div class="row-title">${esc(item.friendName)}</div><div class="row-sub">${esc(item.previewText || '暂无祝福语预览')}</div></td>
       <td>${themeBadge(item.theme)}</td>
@@ -306,7 +468,7 @@ function renderDashboard(data) {
   `).join('');
 
   const topRows = (data.topShares || []).map((item, index) => `
-    <tr>
+    <tr class="clickable-row" data-detail-id="${esc(item.id)}" title="点击查看详情">
       <td style="width:30px;color:var(--faint);font-weight:700;">${index + 1}</td>
       <td><button type="button" class="link-btn id-mono" data-detail-id="${esc(item.id)}">${esc(item.id)}</button></td>
       <td><div class="row-title">${esc(item.friendName)}</div></td>
@@ -317,54 +479,50 @@ function renderDashboard(data) {
 
   document.getElementById('view').innerHTML = `
     <div class="stat-grid">
-      ${statCard('分享总数', s.total, `${s.todayNew} 条今日新增`, 'fa-paper-plane')}
-      ${statCard('有效分享', s.active, `${s.paused} 条已暂停 · ${s.expired} 条已过期`, 'fa-check-circle', 'green')}
-      ${statCard('累计浏览', s.totalViews, `平均每条 ${avgViews} 次`, 'fa-eye', 'amber')}
-      ${statCard('存储占用', fmtBytes(data.storage.shareBytes), `${data.storage.shareFiles} 个分享文件`, 'fa-database', 'blue')}
+      ${statCard('分享总数', s.total, `${s.todayNew} 条今日新增`, 'fa-paper-plane', '', { button: true, count: s.total, attrs: 'data-drill-shares data-sort="newest"' })}
+      ${statCard('有效分享', s.active, `${s.paused} 条已暂停 · ${s.expired} 条已过期`, 'fa-check-circle', 'green', { button: true, count: s.active, attrs: 'data-drill-shares data-status="active"' })}
+      ${statCard('累计浏览', s.totalViews, `平均每条 ${avgViews} 次`, 'fa-eye', 'amber', { button: true, count: s.totalViews, attrs: 'data-drill-shares data-sort="views"' })}
+      ${statCard('存储占用', fmtBytes(data.storage.shareBytes), `${data.storage.shareFiles} 个分享文件`, 'fa-database', 'blue', { button: true, attrs: 'data-goto-tools' })}
     </div>
 
     <div class="mini-strip">
-      <div class="mini-card"><span>今日新增</span><strong>${s.todayNew}</strong></div>
-      <div class="mini-card"><span>3 天内到期</span><strong>${s.expiringSoon}</strong></div>
-      <div class="mini-card"><span>带音乐分享</span><strong>${s.withMusic}</strong></div>
-      <div class="mini-card"><span>带图片分享</span><strong>${s.withImages}</strong></div>
+      <div class="mini-card clickable" role="button" tabindex="0" data-drill-shares data-date="${todayStr()}" title="查看今日新增分享">
+        <span>今日新增 <i class="fa fa-arrow-right mini-go" aria-hidden="true"></i></span>
+        <strong data-countup="${s.todayNew}">${s.todayNew}</strong>
+      </div>
+      <div class="mini-card clickable" role="button" tabindex="0" data-drill-shares data-flag="expiring" title="查看 3 天内到期的分享">
+        <span>3 天内到期 <i class="fa fa-arrow-right mini-go" aria-hidden="true"></i></span>
+        <strong data-countup="${s.expiringSoon}">${s.expiringSoon}</strong>
+      </div>
+      <div class="mini-card clickable" role="button" tabindex="0" data-drill-shares data-flag="music" title="查看带音乐的分享">
+        <span>带音乐分享 <i class="fa fa-arrow-right mini-go" aria-hidden="true"></i></span>
+        <strong data-countup="${s.withMusic}">${s.withMusic}</strong>
+      </div>
+      <div class="mini-card clickable" role="button" tabindex="0" data-drill-shares data-flag="images" title="查看带图片的分享">
+        <span>带图片分享 <i class="fa fa-arrow-right mini-go" aria-hidden="true"></i></span>
+        <strong data-countup="${s.withImages}">${s.withImages}</strong>
+      </div>
     </div>
 
     <div class="grid-2 section-gap">
       <div class="panel">
         <div class="panel-head">
-          <div><h2>近 7 天新增分享</h2><p>按创建日期统计</p></div>
+          <div><h2>新增分享趋势</h2><p>近 ${rangeDays} 天 · 点击圆点查看当天分享</p></div>
+          <div class="chart-toggle" role="group" aria-label="趋势时间范围">
+            ${[7, 14, 30].map(d => `<button type="button" class="chart-toggle-btn${rangeDays === d ? ' active' : ''}" data-range-days="${d}">${d} 天</button>`).join('')}
+          </div>
         </div>
         <div class="panel-body">
-          <div class="chart-bars">
-            ${data.daily.map(day => `
-              <div class="bar-col">
-                <span class="bar-val">${day.count}</span>
-                <div class="bar-track"><div class="bar-fill ${day.count === 0 ? 'zero' : ''}" style="height:${Math.max(4, Math.round((day.count / maxDaily) * 100))}%"></div></div>
-                <span class="bar-label">${esc(day.label)}</span>
-              </div>
-            `).join('')}
-          </div>
+          ${renderTrendChart(data.daily, rangeDays)}
         </div>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>主题分布</h2><p>标准 / 圣诞限定 / 元旦限定</p></div>
+          <div><h2>主题分布</h2><p>点击色块或图例查看对应分享</p></div>
         </div>
         <div class="panel-body">
-          <div class="dist-bar">
-            ${themeTotal > 0 ? `
-              <div class="dist-seg dist-standard" style="width:${pct(themes.standard)}%"></div>
-              <div class="dist-seg dist-christmas" style="width:${pct(themes.christmas)}%"></div>
-              <div class="dist-seg dist-newyear" style="width:${pct(themes.newyear)}%"></div>
-            ` : ''}
-          </div>
-          <div class="theme-list section-gap">
-            <div class="theme-row"><span class="theme-row-label"><i class="dot dot-standard"></i>标准分享</span><strong>${themes.standard} 条 · ${pct(themes.standard)}%</strong></div>
-            <div class="theme-row"><span class="theme-row-label"><i class="dot dot-christmas"></i>圣诞限定</span><strong>${themes.christmas} 条 · ${pct(themes.christmas)}%</strong></div>
-            <div class="theme-row"><span class="theme-row-label"><i class="dot dot-newyear"></i>元旦限定</span><strong>${themes.newyear} 条 · ${pct(themes.newyear)}%</strong></div>
-          </div>
+          ${renderThemeDonut(themes, themeTotal, pct)}
         </div>
       </div>
     </div>
@@ -372,7 +530,7 @@ function renderDashboard(data) {
     <div class="grid-2 section-gap">
       <div class="panel">
         <div class="panel-head">
-          <div><h2>最近生成的分享</h2><p>最新的 6 条记录</p></div>
+          <div><h2>最近生成的分享</h2><p>最新的 6 条记录 · 点击行查看详情</p></div>
           <button type="button" class="link-btn" data-goto-shares>查看全部 <i class="fa fa-arrow-right" aria-hidden="true"></i></button>
         </div>
         <div class="panel-body" style="padding-top:10px;">
@@ -385,7 +543,7 @@ function renderDashboard(data) {
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>浏览排行</h2><p>访问量靠前的分享</p></div>
+          <div><h2>浏览排行</h2><p>访问量靠前的分享 · 点击行查看详情</p></div>
         </div>
         <div class="panel-body" style="padding-top:10px;">
           ${topRows ? `<div class="table-wrap"><table class="data-table" style="min-width:360px;">
@@ -406,9 +564,125 @@ function renderDashboard(data) {
     </div>
   `;
 
+  bindDashboardInteractions(data);
+}
+
+function bindDashboardInteractions(data) {
   const view = document.getElementById('view');
   const goto = view.querySelector('[data-goto-shares]');
-  if (goto) goto.addEventListener('click', () => switchTab('shares'));
+  if (goto) goto.addEventListener('click', () => applySharePreset({}));
+
+  view.querySelectorAll('[data-range-days]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const days = Number(btn.dataset.rangeDays);
+      if (days === state.dashboardRange) return;
+      state.dashboardRange = days;
+      loadDashboard(days);
+    });
+  });
+
+  const chart = view.querySelector('.trend-chart');
+  if (chart) {
+    const tip = chart.querySelector('.chart-tip');
+    const showTip = dot => {
+      const count = Number(dot.dataset.count) || 0;
+      tip.innerHTML = `<strong>${esc(dot.dataset.date)}</strong><span>新增 ${count} 条分享</span><em>${count > 0 ? '点击查看当天分享' : '当天暂无新增'}</em>`;
+      const x = Number(dot.dataset.x) || 320;
+      const y = Number(dot.dataset.y) || 100;
+      tip.style.left = `${Math.min(86, Math.max(14, (x / 640) * 100))}%`;
+      tip.style.top = `${(y / 220) * 100}%`;
+      tip.classList.add('show');
+      chart.querySelectorAll('.chart-dot').forEach(d => d.classList.toggle('active', d === dot));
+    };
+    const hideTip = () => {
+      tip.classList.remove('show');
+      chart.querySelectorAll('.chart-dot').forEach(d => d.classList.remove('active'));
+    };
+    chart.querySelectorAll('.chart-dot').forEach(dot => {
+      dot.addEventListener('pointerenter', () => showTip(dot));
+      dot.addEventListener('focus', () => showTip(dot));
+      dot.addEventListener('pointerleave', hideTip);
+      dot.addEventListener('blur', hideTip);
+      dot.addEventListener('click', () => applySharePreset({ date: dot.dataset.chartDate }));
+      dot.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          applySharePreset({ date: dot.dataset.chartDate });
+        }
+      });
+    });
+  }
+
+  const donutBox = view.querySelector('.donut-box');
+  if (donutBox) {
+    const total = data.stats.total;
+    const themes = data.stats.themeCounts || { standard: 0, christmas: 0, newyear: 0 };
+    const valueEl = donutBox.querySelector('[data-donut-value]');
+    const labelEl = donutBox.querySelector('[data-donut-label]');
+    const segs = Array.from(donutBox.querySelectorAll('.donut-seg'));
+    const rows = Array.from(view.querySelectorAll('[data-theme-hover]'));
+    const setFocus = key => {
+      const valid = Boolean(key && Object.prototype.hasOwnProperty.call(themes, key));
+      donutBox.classList.toggle('focused', valid);
+      segs.forEach(seg => seg.classList.toggle('active', valid && seg.dataset.themeKey === key));
+      rows.forEach(row => row.classList.toggle('active', valid && row.dataset.themeHover === key));
+      if (valid) {
+        valueEl.textContent = themes[key] || 0;
+        labelEl.textContent = THEME_NAMES[key];
+      } else {
+        valueEl.textContent = total;
+        labelEl.textContent = total > 0 ? '总分享' : '暂无分享';
+      }
+    };
+    segs.forEach(seg => {
+      const key = seg.dataset.themeKey;
+      seg.addEventListener('pointerenter', () => setFocus(key));
+      seg.addEventListener('pointerleave', () => setFocus(''));
+      seg.addEventListener('focus', () => setFocus(key));
+      seg.addEventListener('blur', () => setFocus(''));
+      seg.addEventListener('click', () => applySharePreset({ theme: key }));
+      seg.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          applySharePreset({ theme: key });
+        }
+      });
+    });
+    rows.forEach(row => {
+      const key = row.dataset.themeHover;
+      row.addEventListener('pointerenter', () => setFocus(key));
+      row.addEventListener('pointerleave', () => setFocus(''));
+      row.addEventListener('focus', () => setFocus(key));
+      row.addEventListener('blur', () => setFocus(''));
+    });
+  }
+
+  requestAnimationFrame(() => {
+    view.querySelectorAll('.donut-seg').forEach(seg => {
+      seg.style.strokeDasharray = seg.dataset.dash;
+      seg.style.strokeDashoffset = seg.dataset.offset;
+    });
+  });
+  if (!state.dashboardAnimated) {
+    state.dashboardAnimated = true;
+    animateNumbers(view);
+  }
+}
+
+function applySharePreset(preset = {}) {
+  state.filters = {
+    q: '',
+    theme: '',
+    status: '',
+    sort: 'newest',
+    page: 1,
+    pageSize: 10,
+    date: '',
+    flag: '',
+    ...preset
+  };
+  state.selected.clear();
+  switchTab('shares');
 }
 
 /* ---------- 分享管理 ---------- */
@@ -421,7 +695,9 @@ async function loadShares(keepToolbar = false) {
       status: state.filters.status,
       sort: state.filters.sort,
       page: state.filters.page,
-      pageSize: state.filters.pageSize
+      pageSize: state.filters.pageSize,
+      date: state.filters.date,
+      flag: state.filters.flag
     });
     state.shares = data;
     if (!keepToolbar) {
@@ -496,12 +772,49 @@ function renderShares() {
     loadShares(true);
   });
   document.getElementById('share-reset-btn').addEventListener('click', () => {
-    state.filters = { ...state.filters, q: '', theme: '', status: '', sort: 'newest', page: 1 };
+    state.filters = { ...state.filters, q: '', theme: '', status: '', sort: 'newest', page: 1, date: '', flag: '' };
     state.selected.clear();
     loadShares();
   });
   document.getElementById('share-refresh-btn').addEventListener('click', () => loadShares(true));
   renderSharesList();
+}
+
+function renderActiveFiltersHtml() {
+  const f = state.filters;
+  const chips = [];
+  if (f.q) chips.push(`<button type="button" class="filter-chip" data-clear-filter="q">搜索：${esc(f.q)} <i class="fa fa-times" aria-hidden="true"></i></button>`);
+  if (f.theme) chips.push(`<button type="button" class="filter-chip" data-clear-filter="theme">主题：${esc(THEME_LABELS[f.theme] || f.theme)} <i class="fa fa-times" aria-hidden="true"></i></button>`);
+  if (f.status) chips.push(`<button type="button" class="filter-chip" data-clear-filter="status">状态：${esc(STATUS_LABELS[f.status] || f.status)} <i class="fa fa-times" aria-hidden="true"></i></button>`);
+  if (f.date) chips.push(`<button type="button" class="filter-chip" data-clear-filter="date">创建日期：${esc(f.date)} <i class="fa fa-times" aria-hidden="true"></i></button>`);
+  if (f.flag) chips.push(`<button type="button" class="filter-chip" data-clear-filter="flag">${esc(FLAG_LABELS[f.flag] || f.flag)} <i class="fa fa-times" aria-hidden="true"></i></button>`);
+  if (!chips.length) return '';
+  return `<div class="active-filters"><span class="active-filters-label">当前筛选</span>${chips.join('')}<button type="button" class="active-filter-clear" data-clear-filter="all">清空全部</button></div>`;
+}
+
+function clearShareFilter(key) {
+  const f = state.filters;
+  if (key === 'all') {
+    f.q = '';
+    f.theme = '';
+    f.status = '';
+    f.date = '';
+    f.flag = '';
+    f.sort = 'newest';
+  } else if (Object.prototype.hasOwnProperty.call(f, key)) {
+    f[key] = '';
+  }
+  f.page = 1;
+  state.selected.clear();
+  const search = document.getElementById('share-search');
+  if (search) search.value = f.q;
+  const themeSel = document.getElementById('share-theme-filter');
+  if (themeSel) themeSel.value = f.theme;
+  const statusSel = document.getElementById('share-status-filter');
+  if (statusSel) statusSel.value = f.status;
+  const sortSel = document.getElementById('share-sort');
+  if (sortSel) sortSel.value = f.sort;
+  loadShares(true);
 }
 
 function renderSharesList() {
@@ -541,6 +854,7 @@ function renderSharesList() {
   `).join('');
 
   area.innerHTML = `
+    ${renderActiveFiltersHtml()}
     <div class="list-summary">
       <span class="summary-chip">筛选结果 <strong>${stats.total}</strong> 条</span>
       <span class="summary-chip">有效 <strong>${stats.active}</strong></span>
@@ -1020,6 +1334,19 @@ function renderTools(data) {
   const diskText = st.diskFree === null || st.diskFree === undefined
     ? '按服务器实际情况'
     : `${fmtBytes(st.diskFree)} / ${fmtBytes(st.diskTotal)}`;
+  const runtimeBytes = (Number(st.rateBytes) || 0) + (Number(st.tmpBytes) || 0);
+  const otherBytes = Math.max(0, (Number(st.storageBytes) || 0) - (Number(st.shareBytes) || 0) - runtimeBytes - (Number(st.logBytes) || 0));
+  const storageTotal = Math.max(1, (Number(st.shareBytes) || 0) + runtimeBytes + (Number(st.logBytes) || 0) + otherBytes);
+  const storageSeg = (cls, bytes, label) => {
+    if (bytes <= 0) return '';
+    return `<div class="storage-seg ${cls}" style="width:${((bytes / storageTotal) * 100).toFixed(2)}%" title="${esc(label)} ${esc(fmtBytes(bytes))}"></div>`;
+  };
+  const storageBar = [
+    storageSeg('seg-share', Number(st.shareBytes) || 0, '分享内容'),
+    storageSeg('seg-runtime', runtimeBytes, '限流与临时'),
+    storageSeg('seg-log', Number(st.logBytes) || 0, '日志'),
+    storageSeg('seg-other', otherBytes, '后台配置等')
+  ].join('');
   document.getElementById('view').innerHTML = `
     <div class="panel">
       <div class="panel-head">
@@ -1033,6 +1360,23 @@ function renderTools(data) {
           <div class="storage-item"><span>临时文件</span><strong>${st.tmpFiles || 0} 个 · ${fmtBytes(st.tmpBytes)}</strong></div>
           <div class="storage-item"><span>日志文件</span><strong>${st.logFiles || 0} 个 · ${fmtBytes(st.logBytes)}</strong></div>
           <div class="storage-item"><span>服务器磁盘剩余</span><strong>${esc(diskText)}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel section-gap">
+      <div class="panel-head">
+        <div><h2>存储占用分布</h2><p>分享内容、运行时文件、日志与后台配置</p></div>
+      </div>
+      <div class="panel-body">
+        <div class="storage-bar" role="img" aria-label="存储占用分布">
+          ${storageBar || '<span class="storage-empty">暂无存储占用</span>'}
+        </div>
+        <div class="storage-legend">
+          <span class="storage-legend-item"><i class="dot dot-standard"></i>分享内容 <strong>${fmtBytes(st.shareBytes)}</strong></span>
+          <span class="storage-legend-item"><i class="dot dot-newyear"></i>限流与临时 <strong>${fmtBytes(runtimeBytes)}</strong></span>
+          <span class="storage-legend-item"><i class="dot dot-blue"></i>日志 <strong>${fmtBytes(st.logBytes)}</strong></span>
+          <span class="storage-legend-item"><i class="dot dot-other"></i>后台配置等 <strong>${fmtBytes(otherBytes)}</strong></span>
         </div>
       </div>
     </div>
@@ -1139,10 +1483,41 @@ function bindGlobalEvents() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !modalRoot.classList.contains('hidden')) closeModal();
+    if ((event.key === 'Enter' || event.key === ' ') && event.target && event.target.matches &&
+        event.target.matches('[data-drill-shares], [data-goto-tools], [data-theme-drill], [data-clear-filter]')) {
+      event.preventDefault();
+      event.target.click();
+    }
   });
 
   const view = document.getElementById('view');
   view.addEventListener('click', (event) => {
+    const clearBtn = event.target.closest('[data-clear-filter]');
+    if (clearBtn) {
+      clearShareFilter(clearBtn.dataset.clearFilter);
+      return;
+    }
+    const drillBtn = event.target.closest('[data-drill-shares]');
+    if (drillBtn) {
+      const preset = {};
+      if (drillBtn.dataset.status) preset.status = drillBtn.dataset.status;
+      if (drillBtn.dataset.sort) preset.sort = drillBtn.dataset.sort;
+      if (drillBtn.dataset.date) preset.date = drillBtn.dataset.date;
+      if (drillBtn.dataset.flag) preset.flag = drillBtn.dataset.flag;
+      if (drillBtn.dataset.theme) preset.theme = drillBtn.dataset.theme;
+      applySharePreset(preset);
+      return;
+    }
+    const themeDrill = event.target.closest('[data-theme-drill]');
+    if (themeDrill) {
+      applySharePreset({ theme: themeDrill.dataset.themeDrill });
+      return;
+    }
+    const gotoBtn = event.target.closest('[data-goto-tools]');
+    if (gotoBtn) {
+      switchTab('tools');
+      return;
+    }
     const detailBtn = event.target.closest('[data-detail-id]');
     if (detailBtn) {
       openDetail(detailBtn.dataset.detailId);
