@@ -10,7 +10,7 @@
  */
 
 header('Cache-Control: no-store, no-cache, must-revalidate');
-header('X-Content-Type-Options: nosniff');
+require_once __DIR__ . '/common.php';
 
 $MUSIC_CONFIG = [
     'api_base' => getenv('LOVECODE_MUSIC_API') ?: 'https://music-api.gdstudio.xyz/api.php',
@@ -20,7 +20,7 @@ $MUSIC_CONFIG = [
     'unblock_timeout' => 5,
     'search_cache_ttl' => 1800,
     'pic_cache_ttl' => 86400,
-    'storage_path' => __DIR__ . '/storage/',
+    'storage_path' => lc_storage_path(),
     'cache_path' => rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'lovecode_music_cache',
 ];
 
@@ -52,7 +52,7 @@ function musicCheckRateLimit($bucket, $maxRequests, $windowSeconds) {
     global $MUSIC_CONFIG;
     $dir = $MUSIC_CONFIG['storage_path'];
     if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
+        @mkdir($dir, 0700, true);
     }
     $file = $dir . 'rate_limit_music_' . $bucket . '_' . md5(musicClientIp()) . '.txt';
     $fp = @fopen($file, 'c+');
@@ -82,9 +82,9 @@ function musicCheckRateLimit($bucket, $maxRequests, $windowSeconds) {
         fwrite($fp, json_encode($data));
         fflush($fp);
     }
-
     flock($fp, LOCK_UN);
     fclose($fp);
+    @chmod($file, 0600);
 
     if (mt_rand(1, 30) === 1) {
         musicCleanupRateFiles($dir);

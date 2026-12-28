@@ -6,7 +6,8 @@
  *   set PORT=8080 && node dev-server.mjs
  *
  * 静态文件直接读取项目目录，并实现了与 backend/*.php 等价的
- * save / load / stats 三个接口（数据写入 backend/storage/）。
+ * save / load / stats 三个接口（数据默认写入站点根目录上一级的 lovecode-data/，
+ * 也可通过环境变量 LOVECODE_DATA_DIR 指定）。
  */
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -16,13 +17,94 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const STORAGE_DIR = path.join(ROOT, 'backend', 'storage');
+
+function migrateLegacyData(legacyStorage, legacyLogs, newStorage, newLogs) {
+  if (fs.existsSync(legacyStorage)) {
+    for (const name of fs.readdirSync(legacyStorage)) {
+      const src = path.join(legacyStorage, name);
+      if (!fs.statSync(src).isFile()) continue;
+      if (/\.json$/i.test(name)) {
+        const dest = path.join(newStorage, name);
+        if (!fs.existsSync(dest)) {
+          try { fs.renameSync(src, dest); } catch {
+            try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch {}
+          }
+          try { fs.chmodSync(dest, 0o600); } catch {}
+        } else {
+          try { fs.unlinkSync(src); } catch {}
+        }
+      } else if (/^(rate_limit_.*\.txt|.*\.tmp|_)/i.test(name)) {
+        try { fs.unlinkSync(src); } catch {}
+      }
+    }
+  }
+  if (fs.existsSync(legacyLogs)) {
+    for (const name of fs.readdirSync(legacyLogs)) {
+      if (!/\.(log|txt)$/i.test(name)) continue;
+      const src = path.join(legacyLogs, name);
+      if (!fs.statSync(src).isFile()) continue;
+      const dest = path.join(newLogs, name);
+      if (!fs.existsSync(dest)) {
+        try { fs.renameSync(src, dest); } catch {
+          try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch {}
+        }
+        try { fs.chmodSync(dest, 0o600); } catch {}
+      } else {
+        try { fs.unlinkSync(src); } catch {}
+      }
+    }
+  }
+}
+
+function resolveDataPaths() {
+  const envDir = (process.env.LOVECODE_DATA_DIR || '').trim();
+  let base = '';
+  if (envDir) {
+    base = path.resolve(envDir);
+    fs.mkdirSync(base, { recursive: true, mode: 0o750 });
+    fs.accessSync(base, fs.constants.W_OK);
+  } else {
+    const candidate = path.resolve(ROOT, '..', 'lovecode-data');
+    try {
+      fs.mkdirSync(candidate, { recursive: true, mode: 0o750 });
+      fs.accessSync(candidate, fs.constants.W_OK);
+      base = candidate;
+    } catch {
+      base = '';
+    }
+  }
+  if (base) {
+    const storage = path.join(base, 'storage');
+    const logs = path.join(base, 'logs');
+    fs.mkdirSync(storage, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(logs, { recursive: true, mode: 0o700 });
+    const marker = path.join(base, '.migrated');
+    if (!fs.existsSync(marker)) {
+      migrateLegacyData(path.join(ROOT, 'backend', 'storage'), path.join(ROOT, 'backend', 'logs'), storage, logs);
+      try { fs.writeFileSync(marker, new Date().toISOString(), { mode: 0o600 }); } catch {}
+    }
+    return { base, storage, logs, external: true };
+  }
+  return {
+    base: path.join(ROOT, 'backend'),
+    storage: path.join(ROOT, 'backend', 'storage'),
+    logs: path.join(ROOT, 'backend', 'logs'),
+    external: false
+  };
+}
+
+const DATA_PATHS = resolveDataPaths();
+const STORAGE_DIR = DATA_PATHS.storage;
+const LOGS_DIR = DATA_PATHS.logs;
 const PORT = Number(process.env.PORT) || 8000;
 const HOST = '127.0.0.1';
-const MAX_BODY = 8 * 1024 * 1024;
+const MAX_BODY = 6 * 1024 * 1024;
 const MAX_STORE = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 1800000;
 const EXPIRE_MS = 7 * 24 * 60 * 60 * 1000;
 const ID_RE = /^[a-zA-Z0-9]{6,12}$/;
+const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const VIEW_SEEN_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 // 与 backend/save.php、backend/stats.php 一致的限流规则（按 IP 分桶计数）
 const RATE_LIMITS = {
@@ -91,7 +173,11 @@ function sendJson(res, status, payload) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff'
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.kuwo.cn; media-src 'self' blob: https://*.126.net https://*.kuwo.cn; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
   });
   res.end(body);
 }
@@ -118,7 +204,7 @@ const SITE_SETTINGS_FILE = path.join(STORAGE_DIR, 'site-settings.json');
 const ADMIN_FILE = path.join(STORAGE_DIR, 'admin.json');
 const ACTIVITY_FILE = path.join(STORAGE_DIR, 'admin-activity.json');
 const ADMIN_COOKIE = 'lc_admin';
-const DEFAULT_ADMIN_PASSWORD = 'LoveCode@2027';
+const INITIAL_ADMIN_PASSWORD_FILE = path.join(STORAGE_DIR, '_admin-initial-password.txt');
 const DEFAULT_SITE_SETTINGS = {
   siteTitle: '世界第二,你第一咯!',
   announcement: '',
@@ -169,7 +255,7 @@ function writeJsonAtomic(file, data, pretty = false) {
   const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, pretty ? 2 : 0), 'utf8');
   fs.renameSync(tmp, file);
-  try { fs.chmodSync(file, 0o644); } catch {}
+  try { fs.chmodSync(file, 0o600); } catch {}
 }
 
 function hashPassword(password) {
@@ -191,6 +277,13 @@ function verifyPassword(password, stored) {
   return expected.length === calc.length && crypto.timingSafeEqual(expected, calc);
 }
 
+function generateAdminPassword(length = 18) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*-_';
+  let out = '';
+  while (out.length < length) out += alphabet[crypto.randomInt(0, alphabet.length)];
+  return out;
+}
+
 function getAdminStore() {
   try {
     const data = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
@@ -199,18 +292,28 @@ function getAdminStore() {
       return data;
     }
   } catch {}
-  fs.mkdirSync(STORAGE_DIR, { recursive: true });
+  fs.mkdirSync(STORAGE_DIR, { recursive: true, mode: 0o700 });
+  const envPassword = process.env.LOVECODE_ADMIN_PASSWORD || '';
+  const hasEnvPassword = envPassword.length >= 8;
+  const initialPassword = hasEnvPassword ? envPassword : generateAdminPassword(18);
   const fresh = {
     username: 'admin',
-    passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD),
+    passwordHash: hashPassword(initialPassword),
     tokenSecret: crypto.randomBytes(32).toString('hex'),
     mustChangePassword: true,
     createdAt: Date.now(),
     updatedAt: Date.now()
   };
   try {
-    fs.writeFileSync(ADMIN_FILE, JSON.stringify(fresh, null, 2), { encoding: 'utf8', flag: 'wx' });
-    try { fs.chmodSync(ADMIN_FILE, 0o600); } catch {}
+    fs.writeFileSync(ADMIN_FILE, JSON.stringify(fresh, null, 2), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    if (!hasEnvPassword) {
+      fs.mkdirSync(LOGS_DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(
+        INITIAL_ADMIN_PASSWORD_FILE,
+        `LoveCode 管理后台初始账号: admin\n初始密码: ${initialPassword}\n首次登录后请立即修改密码，修改成功后本文件会自动删除。\n`,
+        { encoding: 'utf8', mode: 0o600 }
+      );
+    }
     return fresh;
   } catch (error) {
     if (error.code === 'EEXIST') {
@@ -230,9 +333,19 @@ function b64urlEncode(value) {
   return Buffer.from(value, 'utf8').toString('base64url');
 }
 
-function signAdminToken(store) {
-  const exp = Math.floor(Date.now() / 1000) + 7 * 86400;
-  const payload = b64urlEncode(JSON.stringify({ u: store.username, exp, iat: Math.floor(Date.now() / 1000) }));
+function adminClientUaHash(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  return crypto.createHash('sha256').update(ua).digest('hex').slice(0, 16);
+}
+
+function signAdminToken(store, req) {
+  const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+  const payload = b64urlEncode(JSON.stringify({
+    u: store.username,
+    ua: adminClientUaHash(req),
+    exp,
+    iat: Math.floor(Date.now() / 1000)
+  }));
   const sig = crypto.createHmac('sha256', store.tokenSecret).update(payload).digest('hex');
   return `${payload}.${sig}`;
 }
@@ -260,15 +373,18 @@ function isAdminAuthed(req, store) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data || data.u !== store.username) return false;
-    return Number(data.exp) >= Math.floor(Date.now() / 1000);
+    if (typeof data.ua !== 'string' || data.ua !== adminClientUaHash(req)) return false;
+    if (Number(data.exp) < Math.floor(Date.now() / 1000)) return false;
+    if (Number.isFinite(Number(data.iat)) && (Number(data.exp) - Number(data.iat)) > 12 * 3600 + 60) return false;
+    return true;
   } catch {
     return false;
   }
 }
 
-function adminCookieHeader(store) {
-  const token = signAdminToken(store);
-  return `${ADMIN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`;
+function adminCookieHeader(store, req) {
+  const token = signAdminToken(store, req);
+  return `${ADMIN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`;
 }
 
 function adminClearCookieHeader() {
@@ -470,7 +586,7 @@ async function handleAdmin(req, res, url) {
     }
     try { fs.unlinkSync(adminLoginRateFile(req)); } catch {}
     logActivity('login', store.username, '登录后台', req);
-    res.setHeader('Set-Cookie', adminCookieHeader(store));
+    res.setHeader('Set-Cookie', adminCookieHeader(store, req));
     return sendJson(res, 200, { success: true, data: { username: store.username, mustChangePassword: Boolean(store.mustChangePassword) } });
   }
 
@@ -582,7 +698,7 @@ async function handleAdmin(req, res, url) {
       try { return sum + fs.statSync(path.join(STORAGE_DIR, n)).size; } catch { return sum; }
     }, 0);
     const storageStat = dirStats(STORAGE_DIR);
-    const logStat = dirStats(path.join(ROOT, 'backend', 'logs'));
+    const logStat = dirStats(LOGS_DIR);
     return sendJson(res, 200, {
       success: true,
       data: {
@@ -816,7 +932,7 @@ async function handleAdmin(req, res, url) {
       }
     }
     if (target === 'logs' || target === 'all') {
-      const logsDir = path.join(ROOT, 'backend', 'logs');
+      const logsDir = LOGS_DIR;
       if (fs.existsSync(logsDir)) {
         for (const name of fs.readdirSync(logsDir)) {
           if (name === '.htaccess') continue;
@@ -872,8 +988,9 @@ async function handleAdmin(req, res, url) {
     store.tokenSecret = crypto.randomBytes(32).toString('hex');
     store.mustChangePassword = false;
     saveAdminStore(store);
+    try { fs.unlinkSync(INITIAL_ADMIN_PASSWORD_FILE); } catch {}
     logActivity('change_password', store.username, '修改后台密码', req);
-    res.setHeader('Set-Cookie', adminCookieHeader(store));
+    res.setHeader('Set-Cookie', adminCookieHeader(store, req));
     return sendJson(res, 200, { success: true, message: '密码已更新，下次请使用新密码登录' });
   }
 
@@ -887,16 +1004,17 @@ async function handleAdmin(req, res, url) {
 function sanitizeConfig(input) {
   const inConfig = input && typeof input === 'object' ? input : {};
   const str = (value, fallback) => (typeof value === 'string' ? value : fallback);
+  const cut = (value, max, fallback = '') => cutText(typeof value === 'string' ? value.trim() : '', max, fallback);
   const clean = {
     isFriend: Boolean(inConfig.isFriend),
-    friendName: str(inConfig.friendName, '亲爱的'),
+    friendName: cut(inConfig.friendName, 40, '亲爱的'),
     images: [],
-    selectedColor: str(inConfig.selectedColor, 'random'),
+    selectedColor: cut(inConfig.selectedColor, 20, 'random'),
     bubbleStyle: ['classic', 'letter', 'jelly', 'starlit', 'memo'].includes(inConfig.bubbleStyle) ? inConfig.bubbleStyle : 'classic',
-    selectedFont: str(inConfig.selectedFont, 'round'),
-    selectedAnimation: str(inConfig.selectedAnimation, 'float'),
-    duration: Number.isFinite(Number(inConfig.duration)) ? Number(inConfig.duration) : 4,
-    density: str(inConfig.density, 'medium'),
+    selectedFont: cut(inConfig.selectedFont, 20, 'round'),
+    selectedAnimation: cut(inConfig.selectedAnimation, 20, 'float'),
+    duration: Number.isFinite(Number(inConfig.duration)) ? Math.max(1, Math.min(60, Math.trunc(Number(inConfig.duration)))) : 4,
+    density: cut(inConfig.density, 20, 'medium'),
     floatTexts: [],
     theme: ['christmas', 'newyear'].includes(inConfig.theme) ? inConfig.theme : '',
     music: null
@@ -912,9 +1030,9 @@ function sanitizeConfig(input) {
         end = Math.min(end, start + 300);
         clean.music = {
           id,
-          name: typeof music.name === 'string' ? music.name.slice(0, 60) : '已选歌曲',
-          artist: typeof music.artist === 'string' ? music.artist.slice(0, 60) : '',
-          album: typeof music.album === 'string' ? music.album.slice(0, 60) : '',
+          name: cut(music.name, 60, '已选歌曲'),
+          artist: cut(music.artist, 60, ''),
+          album: cut(music.album, 60, ''),
           pic_id: typeof music.pic_id === 'string' ? music.pic_id.replace(/[^0-9]/g, '').slice(0, 30) : '',
           start,
           end,
@@ -927,16 +1045,52 @@ function sanitizeConfig(input) {
   if (Array.isArray(inConfig.images)) {
     for (const img of inConfig.images) {
       if (clean.images.length >= 5) break;
-      if (typeof img === 'string' && img !== '') clean.images.push(img);
+      if (typeof img !== 'string' || img === '' || Buffer.byteLength(img, 'utf8') > MAX_IMAGE_BYTES) continue;
+      if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(img)) {
+        clean.images.push(img);
+      } else if (/^[A-Za-z0-9+/=\r\n]+$/.test(img)) {
+        clean.images.push(img.replace(/\s+/g, ''));
+      }
     }
   }
   if (Array.isArray(inConfig.floatTexts)) {
     for (const text of inConfig.floatTexts) {
       if (clean.floatTexts.length >= 100) break;
-      if (typeof text === 'string') clean.floatTexts.push(text);
+      if (typeof text !== 'string') continue;
+      const value = cut(text, 120, '');
+      if (value) clean.floatTexts.push(value);
     }
   }
   return clean;
+}
+
+function generateShareId() {
+  let id = '';
+  for (let i = 0; i < 8; i++) id += ID_ALPHABET[crypto.randomInt(0, ID_ALPHABET.length)];
+  return id;
+}
+
+function checkDailySaveQuota(req) {
+  const ip = req.socket ? req.socket.remoteAddress || 'unknown' : 'unknown';
+  const file = path.join(STORAGE_DIR, `rate_limit_save_day_${crypto.createHash('md5').update(ip).digest('hex')}.txt`);
+  const now = Date.now();
+  let data = null;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  let allowed = true;
+  if (!data || typeof data.count !== 'number' || typeof data.time !== 'number' || now - data.time > 86400 * 1000) {
+    data = { count: 1, time: now };
+  } else if (data.count >= 80) {
+    allowed = false;
+  } else {
+    data.count += 1;
+  }
+  if (allowed) {
+    try {
+      fs.mkdirSync(STORAGE_DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 });
+    } catch {}
+  }
+  return allowed;
 }
 
 async function handleSave(req, res) {
@@ -950,6 +1104,9 @@ async function handleSave(req, res) {
   if (!checkRateLimit('save', req)) {
     return sendJson(res, 429, { success: false, message: '请求过于频繁，请稍后再试' });
   }
+  if (!checkDailySaveQuota(req)) {
+    return sendJson(res, 429, { success: false, message: '今日创建数量已达上限，请明天再试' });
+  }
 
   let data;
   try {
@@ -962,44 +1119,51 @@ async function handleSave(req, res) {
     return sendJson(res, 400, { success: false, message: '无效的请求数据' });
   }
 
-  if (!data || typeof data !== 'object' || typeof data.id !== 'string' || !data.config || typeof data.config !== 'object') {
+  if (!data || typeof data !== 'object' || !data.config || typeof data.config !== 'object') {
     return sendJson(res, 400, { success: false, message: '无效的请求数据' });
-  }
-  if (!ID_RE.test(data.id)) {
-    return sendJson(res, 400, { success: false, message: '无效的ID格式' });
   }
 
   const now = Date.now();
   const expireMs = siteSettings.defaultExpireDays * 24 * 60 * 60 * 1000;
   const record = {
-    id: data.id,
+    id: '',
     config: sanitizeConfig(data.config),
     expire: now + expireMs,
     createTime: now,
-    client: typeof data.client === 'string' ? data.client.slice(0, 200) : '',
+    client: typeof data.client === 'string' ? cutText(data.client, 200, '') : '',
     viewCount: 0
   };
 
-  const json = JSON.stringify(record);
-  if (Buffer.byteLength(json, 'utf8') > MAX_STORE) {
+  const preview = JSON.stringify(record);
+  if (Buffer.byteLength(preview, 'utf8') > MAX_STORE) {
     return sendJson(res, 413, { success: false, message: '数据过大，超出存储限制' });
   }
 
-  await fsp.mkdir(STORAGE_DIR, { recursive: true });
-  const filePath = path.join(STORAGE_DIR, `${data.id}.json`);
-
-  // 首次保存后禁止覆盖：wx = 排他创建，文件已存在时直接报错，不会覆盖原内容
-  try {
-    await fsp.writeFile(filePath, json, { encoding: 'utf8', flag: 'wx' });
-  } catch (error) {
-    if (error.code === 'EEXIST') {
-      return sendJson(res, 409, { success: false, message: '该分享ID已存在，禁止覆盖' });
+  await fsp.mkdir(STORAGE_DIR, { recursive: true, mode: 0o700 });
+  let json = '';
+  let id = '';
+  let filePath = '';
+  let written = false;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    id = generateShareId();
+    record.id = id;
+    json = JSON.stringify(record);
+    filePath = path.join(STORAGE_DIR, `${id}.json`);
+    try {
+      await fsp.writeFile(filePath, json, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+      written = true;
+      break;
+    } catch (error) {
+      if (error.code === 'EEXIST') continue;
+      console.error('[save] write failed:', error);
+      return sendJson(res, 500, { success: false, message: '保存失败' });
     }
-    console.error('[save] write failed:', error);
+  }
+  if (!written) {
     return sendJson(res, 500, { success: false, message: '保存失败' });
   }
 
-  return sendJson(res, 200, { success: true, message: '保存成功', data: { id: data.id, expire: record.expire } });
+  return sendJson(res, 200, { success: true, message: '保存成功', data: { id, expire: record.expire } });
 }
 
 async function handleLoad(req, res, url) {
@@ -1045,6 +1209,17 @@ async function handleStats(req, res) {
   if (req.method !== 'POST') {
     return sendJson(res, 405, { success: false, message: '不支持的请求方法' });
   }
+  if ((req.headers['x-lovecode-view'] || '') !== '1') {
+    return sendJson(res, 403, { success: false, message: '无效的浏览上报来源' });
+  }
+  const origin = req.headers.origin;
+  if (origin) {
+    let sameOrigin = false;
+    try { sameOrigin = new URL(origin).host === req.headers.host; } catch {}
+    if (!sameOrigin) {
+      return sendJson(res, 403, { success: false, message: '无效的浏览上报来源' });
+    }
+  }
   if (!checkRateLimit('stats', req)) {
     return sendJson(res, 429, { success: false, message: '请求过于频繁，请稍后再试' });
   }
@@ -1061,6 +1236,9 @@ async function handleStats(req, res) {
   }
   if (!ID_RE.test(data.id)) {
     return sendJson(res, 400, { success: false, message: '无效的ID格式' });
+  }
+  if (data.action !== 'view') {
+    return sendJson(res, 400, { success: false, message: '无效的统计操作' });
   }
 
   const filePath = path.join(STORAGE_DIR, `${data.id}.json`);
@@ -1081,10 +1259,31 @@ async function handleStats(req, res) {
   }
 
   if (!Number.isFinite(record.viewCount)) record.viewCount = 0;
-  if (data.action === 'view') record.viewCount += 1;
-
-  await fsp.writeFile(filePath, JSON.stringify(record), 'utf8');
-  return sendJson(res, 200, { success: true, data: { viewCount: record.viewCount } });
+  const ip = req.socket.remoteAddress || 'unknown';
+  const seenFile = path.join(
+    STORAGE_DIR,
+    `rate_limit_stats_view_${crypto.createHash('md5').update(`${ip}|${data.id}`).digest('hex')}.txt`
+  );
+  const now = Date.now();
+  let lastSeen = 0;
+  try {
+    const seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'));
+    if (seen && Number.isFinite(seen.time)) lastSeen = seen.time;
+  } catch {}
+  let counted = false;
+  if (!lastSeen || now - lastSeen >= VIEW_SEEN_WINDOW_MS) {
+    counted = true;
+    try {
+      fs.mkdirSync(STORAGE_DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(seenFile, JSON.stringify({ time: now }), { encoding: 'utf8', mode: 0o600 });
+    } catch {}
+  }
+  if (counted) {
+    record.viewCount += 1;
+    await fsp.writeFile(filePath, JSON.stringify(record), { encoding: 'utf8' });
+    try { fs.chmodSync(filePath, 0o600); } catch {}
+  }
+  return sendJson(res, 200, { success: true, data: { viewCount: record.viewCount, counted } });
 }
 
 function isAllowedNetUrl(rawUrl, audioOnly = false) {
@@ -1530,9 +1729,9 @@ async function serveStatic(req, res, url) {
   }
 
   if (pathname === '/') pathname = '/index.html';
-  if (pathname.startsWith('/backend/storage') || pathname.startsWith('/backend/logs') || pathname.includes('.htaccess')) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('Forbidden');
+  if (pathname.startsWith('/backend/storage') || pathname.startsWith('/backend/logs') || pathname.startsWith('/deploy') || pathname.includes('.htaccess') || /\.(md|example)$/i.test(pathname)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Not Found');
   }
 
   const filePath = path.normalize(path.join(ROOT, pathname));
@@ -1559,7 +1758,11 @@ async function serveStatic(req, res, url) {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
     'Cache-Control': 'no-cache',
-    'X-Content-Type-Options': 'nosniff'
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.kuwo.cn; media-src 'self' blob: https://*.126.net https://*.kuwo.cn; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
   };
   res.writeHead(200, headers);
   if (req.method === 'HEAD') return res.end();

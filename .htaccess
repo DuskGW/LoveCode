@@ -1,0 +1,27 @@
+Options -Indexes
+DirectoryIndex index.html index.php
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.kuwo.cn; media-src 'self' blob: https://*.126.net https://*.kuwo.cn; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?:backend/(?:storage|logs)|deploy)(?:/|$) - [R=404,L]
+    RewriteRule ^backend/cli\.php$ - [R=404,L]
+    RewriteRule \.(?:md|example|log|json|txt|tmp)$ - [R=404,L]
+</IfModule>
+
+<FilesMatch "(^\.|\.(md|example|log|json|txt|tmp|bak|old)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

@@ -40,7 +40,7 @@ php -S localhost:8000
 
 ### 没有 PHP 的本地预览（Node 18+）
 
-项目里带了一个零依赖的 Node 服务器，接口和 `backend/*.php` 一样，数据也写在 `backend/storage/`：
+项目里带了一个零依赖的 Node 服务器，接口和 `backend/*.php` 一样，数据默认写在站点根目录上一级的 `lovecode-data/`（也可用环境变量 `LOVECODE_DATA_DIR` 指定）：
 
 ```bash
 node dev-server.mjs          # 默认 http://127.0.0.1:8000
@@ -67,39 +67,42 @@ fonts/
 images/
 backend/
 admin/
+.htaccess
 LICENSE
-README.md
 ```
 
-### 2. 设置目录权限
+部署包 `LoveCode-服务器部署.zip` 已包含上述文件，直接解压到网站根目录即可。
 
-后端会在 `backend/storage/` 写入分享 JSON、后台账号与站点设置，在 `backend/logs/` 写错误日志，
-所以 **`backend/` 及其子目录必须对 Web 服务用户可写**：
+### 2. 创建独立数据目录并设置权限
+
+分享 JSON、后台账号、站点设置、日志默认保存在站点根目录上一级的 `lovecode-data/`，位于 Web 根目录之外。也可以在 PHP-FPM / Nginx 里设置环境变量 `LOVECODE_DATA_DIR` 指定到 `/var/lib/lovecode` 等位置。
 
 ```bash
-# Debian / Ubuntu（PHP-FPM 用户为 www-data）
-cd /var/www/html
-chown -R www-data:www-data backend/
-chmod -R 755 backend/
+# 以站点在 /var/www/love、并默认使用 /var/www/lovecode-data 为例
+sudo mkdir -p /var/www/lovecode-data/storage /var/www/lovecode-data/logs
+sudo chown -R www-data:www-data /var/www/lovecode-data
+sudo chmod -R 700 /var/www/lovecode-data
 
-# CentOS / RHEL（PHP-FPM 用户为 apache）
-chown -R apache:apache backend/
-chmod -R 755 backend/
+# CentOS / RHEL 把 www-data 换成 apache
 ```
 
-打包时不用带 `backend/storage/` 下面的运行时文件，首次访问会自动生成。
+如果上一级目录无法创建，程序会回退到 `backend/storage/` 和 `backend/logs/`，此时必须配置下面的 Nginx / Apache 拒绝规则。上传后在服务器执行一次：
 
-如果服务器用 root 之外的账户上传文件，请按实际用户调整 `chown`。
+```bash
+php backend/cli.php info
+```
+
+确认「位于 Web 根目录之外: 是」。升级旧版本时，首次请求会自动把 `backend/storage/*.json` 迁移到新数据目录并删除旧副本。
 
 ### 3. Web 服务器配置
 
-**Nginx：**
+**Nginx：** 在站点 `server {}` 中加入以下规则（放在其他正则 location 之前）：
 
 ```nginx
 server {
     listen 80;
     server_name yourdomain.com;
-    root /var/www/html;
+    root /var/www/love;
     index index.html index.php;
 
     location / {
@@ -112,27 +115,24 @@ server {
         include fastcgi_params;
     }
 
-    # 禁止直接访问运行时数据
-    location ~ ^/backend/(storage|logs)/ {
-        deny all;
-    }
+    # 拒绝访问运行时目录、命令行脚本、文档与配置示例
+    location ^~ /backend/storage/ { return 404; }
+    location ^~ /backend/logs/ { return 404; }
+    location ^~ /deploy/ { return 404; }
+    location = /backend/cli.php { return 404; }
+    location = /README.md { return 404; }
+    location ~* \.(md|example)$ { return 404; }
+    location ~ /\.(?!well-known/) { return 404; }
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.kuwo.cn; media-src 'self' blob: https://*.126.net https://*.kuwo.cn; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'" always;
 }
 ```
 
-**Apache：**
-
-将项目上传到网站根目录即可。建议在项目根目录的 `.htaccess` 中加入：
-
-```apache
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-    RewriteCond %{HTTPS} off
-    RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-</IfModule>
-
-# 禁止直接访问运行时数据
-RedirectMatch 403 ^/backend/(storage|logs)/
-```
+**Apache：** 将项目上传到网站根目录，项目自带的根目录 `.htaccess` 和 `backend/storage/.htaccess`、`backend/logs/.htaccess` 会拒绝直接访问运行时数据、文档和命令行脚本；确认站点开启了 `AllowOverride All`。
 
 ### 4. 分享链接
 
@@ -142,9 +142,10 @@ RedirectMatch 403 ^/backend/(storage|logs)/
 
 部署后访问 `https://你的域名/admin/`。
 
-- 默认账号 `admin`，默认密码 `LoveCode@2027`
-- 首次登录会提示修改初始密码，改完提示自动消失
-- 密码用 PBKDF2-SHA256 加盐存储，登录后下发 HttpOnly 的签名 Cookie，有效期 7 天
+- 首次访问会自动生成随机初始密码，保存在数据目录的 `storage/_admin-initial-password.txt`（默认 `/var/www/lovecode-data/storage/_admin-initial-password.txt`）
+- 也可以在服务器执行 `php backend/cli.php init` 初始化，或执行 `php backend/cli.php reset-password` 重置密码并打印新的随机密码
+- 首次登录会提示修改初始密码，改完提示和初始密码文件都会自动清理
+- 密码用 PBKDF2-SHA256 加盐存储，登录后下发绑定浏览器 UA、有效期 12 小时的 HttpOnly 签名 Cookie；改密码或执行 `php backend/cli.php rotate-secret` 会轮换签名密钥，旧登录全部失效
 - 后台文件都在 `admin/`，接口是 `backend/admin.php`；无需额外配置伪静态
 
 后台能做这些事：
@@ -155,15 +156,17 @@ RedirectMatch 403 ^/backend/(storage|logs)/
 - **数据维护**：存储占用分布条、分享文件/限流记录/临时文件/日志/磁盘统计，清理过期分享、运行时临时文件、日志；下载 JSON / CSV 备份
 - **操作日志**：最近 200 条后台操作记录，登录、改分享、改设置都会记下来
 
-后台数据存在 `backend/storage/`：`admin.json`（管理员和登录密钥）、`site-settings.json`（站点设置）、`admin-activity.json`（操作日志）。想重置成默认账号密码，删掉 `backend/storage/admin.json` 再打开后台即可。
+后台数据默认保存在站点根目录上一级的 `lovecode-data/storage/`：`admin.json`（管理员和登录密钥）、`site-settings.json`（站点设置）、`admin-activity.json`（操作日志）。忘记密码时在服务器执行 `php backend/cli.php reset-password`。
 
 ### 6. Docker 部署（可选）
 
 ```dockerfile
 FROM php:7.4-apache
 COPY . /var/www/html/
-RUN chown -R www-data:www-data /var/www/html/backend/ \
-    && chmod -R 755 /var/www/html/backend/
+RUN mkdir -p /var/lib/lovecode/storage /var/lib/lovecode/logs \
+    && chown -R www-data:www-data /var/lib/lovecode \
+    && chmod -R 700 /var/lib/lovecode
+ENV LOVECODE_DATA_DIR=/var/lib/lovecode
 EXPOSE 80
 ```
 
@@ -175,10 +178,10 @@ docker run -d -p 8080:80 lovecode
 ### 常见问题
 
 **Q: 分享功能无法使用？**
-A: 检查 PHP 是否正常运行、`backend/` 目录是否可写、浏览器控制台是否有 403/500 错误。
+A: 检查 PHP 是否正常运行、数据目录写权限（`php backend/cli.php info` 可查看路径），以及浏览器控制台是否有 403/500 错误。
 
 **Q: 打开分享链接提示"配置不存在或已过期"？**
-A: 分享数据默认 7 天过期（后台「站点设置」里可以改），保存在 `backend/storage/`。确认该目录未被清理，且 Nginx/Apache 没有拦截 JSON 文件；如果被站长暂停了，页面会提示已被暂停访问。
+A: 分享数据默认 7 天过期（后台「站点设置」里可以改）。确认数据目录未被清理、权限对 Web 服务用户可写，且 Nginx/Apache 没有拦截 API；如果被站长暂停了，页面会提示已被暂停访问。
 
 **Q: 图片无法上传？**
 A: 检查 `php.ini` 的 `post_max_size` 和 `upload_max_filesize`，建议设为 `8M` 以上。
@@ -231,19 +234,22 @@ LoveCode/
 │       ├── tailwind.js
 │       └── axios.min.js
 └── backend/
-    ├── common.php          # 公共函数：站点设置、密码、限流、分享状态
-    ├── save.php            # 保存配置（只允许首次创建）
+    ├── common.php          # 公共函数：路径、站点设置、密码、分享状态
+    ├── cli.php             # 后台命令行：初始化、重置密码、轮换登录密钥
+    ├── save.php            # 保存配置（服务端生成 ID，首次创建后不可覆盖）
     ├── load.php            # 加载配置（检查过期与暂停）
-    ├── stats.php           # 浏览量统计
+    ├── stats.php           # 浏览量统计（来源校验、频率限制、同 IP 去重）
     ├── music.php           # 网易云音乐解析代理（搜索 / 播放地址 / 封面）
     ├── settings.php        # 前台读取公开站点设置
     ├── admin.php           # 后台接口（登录、分享管理、设置、清理、导出）
-    ├── storage/            # 运行时数据（git 里只留 .gitkeep 和 .htaccess）
+    ├── storage/            # 旧版回退目录（git 里只留 .gitkeep 和 .htaccess）
     │   ├── .gitkeep
     │   └── .htaccess
-    └── logs/               # 运行时日志（自动创建）
+    └── logs/               # 旧版回退日志目录
         └── .htaccess       # 禁止直接访问日志
 ```
+
+运行时数据目录默认是项目根目录上一级的 `lovecode-data/`（`storage/`、`logs/`），也可用 `LOVECODE_DATA_DIR` 指定。
 
 ## 技术栈
 
@@ -319,24 +325,25 @@ export const BACKEND_CONFIG = {
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/backend/save.php` | POST | 首次保存配置，返回分享 ID；ID 已存在时返回 `409`，禁止覆盖；维护模式下返回 `503` |
+| `/backend/save.php` | POST | 首次保存配置，ID 由服务端生成并返回；单 IP 每分钟 10 次、每天 80 次；维护模式下返回 `503` |
 | `/backend/load.php?id={shareId}` | GET | 加载配置；已暂停返回 `403`，已过期返回 `410` |
-| `/backend/stats.php` | POST | 更新浏览量（每 IP 60 次/分钟） |
+| `/backend/stats.php` | POST | 更新浏览量；需要 `X-LoveCode-View: 1` 请求头、仅接受 `action=view`，同一 IP 对同一分享 6 小时内只计一次，每 IP 每分钟 60 次 |
 | `/backend/settings.php` | GET | 读取公开站点设置（标题、公告、入口开关、维护状态） |
 | `/backend/admin.php` | POST / GET | 后台接口；写操作需带 `X-Admin-Request: 1` 请求头和登录 Cookie，导出用 GET |
+| `php backend/cli.php` | CLI | `init` 初始化后台、`reset-password` 重置密码、`rotate-secret` 吊销登录态、`info` 查看数据目录 |
 
 ## 安全说明
 
-- 用户输入渲染前都会做 HTML 转义，防止 XSS
-- 后端限流只看 `REMOTE_ADDR`，不信任请求头里的 IP
-- 保存接口每 IP 每分钟 10 次，统计接口每分钟 60 次，后台登录每 IP 5 分钟 6 次；计数用 `flock` 加锁，并发请求不会漏计，超过 1 小时的计数文件会在保存或清理时自动删除
-- 分享 ID 只能首次创建（`fopen('x')` 原子写入），已存在的 ID 再提交会返回 `409`，别人拿到链接也改不了内容
-- 分享链接是 `?id=xxxxxx` 这样的 6 位随机 ID，撞号时前端会自动换一个重试
-- 后台登录密码用 PBKDF2-SHA256 加盐，登录令牌是 HMAC 签名的 HttpOnly Cookie；写操作校验 `X-Admin-Request` 请求头，跨站表单改不了后台数据
-- 后台所有改动分享的操作都加了文件锁，改密码后会轮换签名密钥，旧登录自动失效
-- `backend/storage` 和 `backend/logs` 里放了 `.htaccess` 禁止直接访问；Nginx 需要照上面的配置加 `deny all`
-- CORS 只允许同源，没有开放 `*`
-- 浏览量统计用了文件锁，并发时不会丢数
+- 数据目录默认放在 Web 根目录上一级（`lovecode-data/`），也可用 `LOVECODE_DATA_DIR` 指定；目录权限 700、文件 600，Web 服务器无法把 JSON 当静态文件吐出去
+- 部署时 Nginx 额外加上面的拒绝规则，Apache 使用项目自带的 `.htaccess`，双重防护 `backend/storage`、`backend/logs`、命令行脚本、文档与配置示例
+- 首次安装生成随机后台密码并写入 `_admin-initial-password.txt`，改密后自动删除；前端页面与 JS 不再出现任何固定明文口令
+- 后台登录密码用 PBKDF2-SHA256 加盐存储；Cookie 为 HttpOnly + SameSite=Lax，绑定浏览器 UA，有效期 12 小时；改密码、重置密码或 `rotate-secret` 都会轮换签名密钥，旧登录立即失效
+- 分享 ID 由服务端随机生成 8 位并原子创建，客户端传入的 ID 会被忽略，拿到链接的人无法覆盖已有内容
+- 保存接口校验请求体与存储大小上限、限制图片数量和单张体积、截断超长文本；每 IP 每分钟 10 次、每天 80 次配额，计数用 `flock` 加锁
+- 统计接口仅接受前台页面带 `X-LoveCode-View: 1` 的同源 `action=view` 请求，同 IP 对同一分享 6 小时内去重，限流每分钟 60 次，并定期清理统计和限流文件
+- 所有 PHP 响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、`Content-Security-Policy`；Nginx 示例与 `.htaccess` 同步加上这些头。CSP 限制脚本只能加载本站文件，样式允许内联（Tailwind 运行时需要），图片和音频只额外放行网易云 / 酷我音源域名
+- CORS 只允许同源，没有开放 `*`；用户输入渲染前都会做 HTML 转义
+- 音乐接口请求第三方带超时，并对搜索结果与封面缓存，失败时回退备用音源
 
 ## 浏览器兼容性
 

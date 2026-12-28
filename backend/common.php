@@ -1,20 +1,164 @@
 <?php
 if (!defined('LOVECODE_COMMON')) {
 define('LOVECODE_COMMON', true);
-if (!ini_get('date.timezone')) {
-    date_default_timezone_set('Asia/Shanghai');
-}
+$lcTimezone = getenv('LOVECODE_TIMEZONE');
+date_default_timezone_set(is_string($lcTimezone) && $lcTimezone !== '' ? $lcTimezone : 'Asia/Shanghai');
 
 function lc_now_ms() {
     return (int)round(microtime(true) * 1000);
 }
 
+if (!headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.126.net https://*.kuwo.cn; media-src 'self' blob: https://*.126.net https://*.kuwo.cn; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'");
+}
+
+/**
+ * 把旧版 Web 根目录内的运行数据迁移到独立数据目录。
+ * 迁移后旧文件会从 backend/storage 与 backend/logs 中移除，避免继续被静态服务器读取。
+ */
+function lc_migrate_legacy_data($legacyStorage, $legacyLogs, $newStorage, $newLogs) {
+    if (is_dir($legacyStorage)) {
+        $jsonFiles = glob($legacyStorage . '*.json');
+        if ($jsonFiles) {
+            foreach ($jsonFiles as $src) {
+                if (!is_file($src)) continue;
+                $dest = $newStorage . basename($src);
+                if (!file_exists($dest)) {
+                    if (!@rename($src, $dest)) {
+                        if (@copy($src, $dest)) {
+                            @chmod($dest, 0600);
+                            @unlink($src);
+                        }
+                    } else {
+                        @chmod($dest, 0600);
+                    }
+                } else {
+                    // 新目录已有同名文件时，删除旧目录副本
+                    @unlink($src);
+                }
+            }
+        }
+        $ephemeral = array_merge(
+            glob($legacyStorage . 'rate_limit_*.txt') ?: [],
+            glob($legacyStorage . '*.tmp') ?: [],
+            glob($legacyStorage . '_*') ?: []
+        );
+        foreach ($ephemeral as $src) {
+            if (is_file($src)) @unlink($src);
+        }
+    }
+
+    if (is_dir($legacyLogs)) {
+        $logFiles = array_merge(glob($legacyLogs . '*.log') ?: [], glob($legacyLogs . '*.txt') ?: []);
+        foreach ($logFiles as $src) {
+            if (!is_file($src)) continue;
+            $dest = $newLogs . basename($src);
+            if (!file_exists($dest)) {
+                if (@rename($src, $dest)) {
+                    @chmod($dest, 0600);
+                } elseif (@copy($src, $dest)) {
+                    @chmod($dest, 0600);
+                    @unlink($src);
+                }
+            } else {
+                @unlink($src);
+            }
+        }
+    }
+}
+
+/**
+ * 运行数据目录解析（按优先级）：
+ * 1. 环境变量 LOVECODE_DATA_DIR（推荐生产环境显式指定，例如 /var/lib/lovecode）
+ * 2. 站点根目录的上一级：../lovecode-data/（位于 Web 根目录之外）
+ * 3. 兼容旧部署：backend/storage/ 与 backend/logs/（需要 Nginx/Apache 拒绝访问）
+ */
+function lc_paths() {
+    static $paths = null;
+    if (is_array($paths)) return $paths;
+
+    $external = false;
+    $base = '';
+
+    $env = getenv('LOVECODE_DATA_DIR');
+    if (is_string($env) && trim($env) !== '') {
+        $base = rtrim(str_replace('\\', '/', trim($env)), '/');
+        if ($base === '') $base = '/';
+        if (!is_dir($base)) @mkdir($base, 0750, true);
+        if (!is_dir($base) || !is_writable($base)) {
+            error_log('LoveCode: LOVECODE_DATA_DIR is not writable: ' . $base);
+            if (!headers_sent()) {
+                http_response_code(500);
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode(['success' => false, 'message' => '数据目录不可写，请检查服务器配置'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $external = true;
+    } else {
+        $candidate = rtrim(str_replace('\\', '/', dirname(__DIR__, 2)), '/') . '/lovecode-data';
+        if (!is_dir($candidate)) @mkdir($candidate, 0750, true);
+        if (is_dir($candidate) && is_writable($candidate)) {
+            $base = $candidate;
+            $external = true;
+        }
+    }
+
+    if ($external) {
+        $storage = $base . '/storage/';
+        $logs = $base . '/logs/';
+        if (!is_dir($storage)) @mkdir($storage, 0700, true);
+        if (!is_dir($logs)) @mkdir($logs, 0700, true);
+        $marker = $base . '/.migrated';
+        if (!is_file($marker)) {
+            lc_migrate_legacy_data(__DIR__ . '/storage/', __DIR__ . '/logs/', $storage, $logs);
+            @file_put_contents($marker, gmdate('c'));
+            @chmod($marker, 0600);
+        }
+        $paths = [
+            'storage' => $storage,
+            'logs' => $logs,
+            'base' => $base . '/',
+            'external' => true,
+        ];
+    } else {
+        $storage = __DIR__ . '/storage/';
+        $logs = __DIR__ . '/logs/';
+        if (!is_dir($storage)) @mkdir($storage, 0750, true);
+        if (!is_dir($logs)) @mkdir($logs, 0750, true);
+        $paths = [
+            'storage' => $storage,
+            'logs' => $logs,
+            'base' => __DIR__ . '/',
+            'external' => false,
+        ];
+    }
+
+    return $paths;
+}
+
 function lc_storage_path() {
-    return __DIR__ . '/storage/';
+    $paths = lc_paths();
+    return $paths['storage'];
 }
 
 function lc_logs_path() {
-    return __DIR__ . '/logs/';
+    $paths = lc_paths();
+    return $paths['logs'];
+}
+
+function lc_data_base_path() {
+    $paths = lc_paths();
+    return $paths['base'];
+}
+
+function lc_is_external_data() {
+    $paths = lc_paths();
+    return $paths['external'];
 }
 
 function lc_is_https() {
@@ -98,7 +242,7 @@ function lc_validate_share_id($id) {
 function lc_write_json_atomic($file, $data, $pretty = false) {
     $dir = dirname($file);
     if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
+        @mkdir($dir, 0700, true);
     }
     $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
     if ($pretty) $flags |= JSON_PRETTY_PRINT;
@@ -106,11 +250,12 @@ function lc_write_json_atomic($file, $data, $pretty = false) {
     if ($json === false) return false;
     $tmp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
     if (@file_put_contents($tmp, $json, LOCK_EX) === false) return false;
-    @chmod($tmp, 0644);
+    @chmod($tmp, 0600);
     if (!@rename($tmp, $file)) {
         @unlink($tmp);
         return false;
     }
+    @chmod($file, 0600);
     return true;
 }
 
@@ -136,8 +281,18 @@ function lc_verify_password($password, $stored) {
     return hash_equals(strtolower($parts[3]), bin2hex($calc));
 }
 
-function lc_admin_default_password() {
-    return 'LoveCode@2027';
+function lc_generate_admin_password($length = 18) {
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*-_';
+    $max = strlen($alphabet) - 1;
+    $out = '';
+    while (strlen($out) < $length) {
+        $out .= $alphabet[random_int(0, $max)];
+    }
+    return $out;
+}
+
+function lc_admin_initial_password_file() {
+    return lc_storage_path() . '_admin-initial-password.txt';
 }
 
 function lc_admin_store_file() {
@@ -147,6 +302,7 @@ function lc_admin_store_file() {
 function lc_admin_store() {
     $file = lc_admin_store_file();
     if (is_file($file)) {
+        @chmod($file, 0600);
         $raw = @file_get_contents($file);
         $data = json_decode((string)$raw, true);
         if (is_array($data) && isset($data['username'], $data['passwordHash'], $data['tokenSecret'])) {
@@ -156,11 +312,15 @@ function lc_admin_store() {
     }
 
     $storage = lc_storage_path();
-    if (!is_dir($storage)) @mkdir($storage, 0755, true);
+    if (!is_dir($storage)) @mkdir($storage, 0700, true);
+
+    $envPassword = getenv('LOVECODE_ADMIN_PASSWORD');
+    $hasEnvPassword = is_string($envPassword) && strlen($envPassword) >= 8;
+    $initialPassword = $hasEnvPassword ? $envPassword : lc_generate_admin_password(18);
 
     $fresh = [
         'username' => 'admin',
-        'passwordHash' => lc_hash_password(lc_admin_default_password()),
+        'passwordHash' => lc_hash_password($initialPassword),
         'tokenSecret' => bin2hex(random_bytes(32)),
         'mustChangePassword' => true,
         'createdAt' => lc_now_ms(),
@@ -173,6 +333,11 @@ function lc_admin_store() {
         fflush($fp);
         fclose($fp);
         @chmod($file, 0600);
+        if (!$hasEnvPassword) {
+            $note = "LoveCode 管理后台初始账号: admin\n初始密码: {$initialPassword}\n首次登录后请立即修改密码，修改成功后本文件会自动删除。\n";
+            @file_put_contents(lc_admin_initial_password_file(), $note, LOCK_EX);
+            @chmod(lc_admin_initial_password_file(), 0600);
+        }
         return $fresh;
     }
 

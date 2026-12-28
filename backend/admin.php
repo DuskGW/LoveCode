@@ -43,10 +43,16 @@ function adminB64UrlDecode($data) {
     return base64_decode($data);
 }
 
+function adminClientUaHash() {
+    $ua = isset($_SERVER['HTTP_USER_AGENT']) ? (string)$_SERVER['HTTP_USER_AGENT'] : '';
+    return substr(hash('sha256', $ua), 0, 16);
+}
+
 function adminIssueCookie($store) {
-    $exp = time() + 7 * 86400;
+    $exp = time() + 12 * 3600;
     $payload = adminB64UrlEncode(json_encode([
         'u' => $store['username'],
+        'ua' => adminClientUaHash(),
         'exp' => $exp,
         'iat' => time(),
     ]));
@@ -89,9 +95,11 @@ function adminIsAuthed($store) {
     if (!hash_equals($expected, $parts[1])) return false;
     $json = adminB64UrlDecode($parts[0]);
     $payload = json_decode((string)$json, true);
-    if (!is_array($payload) || !isset($payload['u'], $payload['exp'])) return false;
+    if (!is_array($payload) || !isset($payload['u'], $payload['exp'], $payload['ua'])) return false;
     if (!hash_equals((string)$store['username'], (string)$payload['u'])) return false;
+    if (!hash_equals(adminClientUaHash(), (string)$payload['ua'])) return false;
     if ((int)$payload['exp'] < time()) return false;
+    if (isset($payload['iat']) && ((int)$payload['exp'] - (int)$payload['iat']) > 12 * 3600 + 60) return false;
     return true;
 }
 
@@ -851,7 +859,7 @@ if ($action === 'save-settings') {
         'maintenanceMessage' => lc_trim_text(isset($s['maintenanceMessage']) ? $s['maintenanceMessage'] : $current['maintenanceMessage'], 200, $current['maintenanceMessage']),
     ];
     if (!lc_write_json_atomic(lc_site_settings_file(), $next, true)) {
-        adminFail(500, '保存设置失败，请检查 backend/storage 目录权限');
+        adminFail(500, '保存设置失败，请检查数据目录写权限');
     }
     adminLogActivity('settings', 'site', '更新站点设置');
     adminOut(200, ['success' => true, 'message' => '站点设置已保存', 'data' => $next]);
@@ -869,6 +877,7 @@ if ($action === 'change-password') {
     $store['tokenSecret'] = bin2hex(random_bytes(32));
     $store['mustChangePassword'] = false;
     if (!lc_save_admin_store($store)) adminFail(500, '保存密码失败，请检查目录权限');
+    @unlink(lc_admin_initial_password_file());
     adminIssueCookie($store);
     adminLogActivity('change_password', $store['username'], '修改后台密码');
     adminOut(200, ['success' => true, 'message' => '密码已更新，下次请使用新密码登录']);

@@ -1,13 +1,13 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl, getPublicSettings } from './api.js?v=2026122803';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122803';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122803';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122803';
-import { initSnow } from './snow.js?v=2026122803';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122803';
-import { startNewYearScene, stopNewYearScene, pauseNewYearScene, resumeNewYearScene, toggleNewYearScene, hitTestNewYear, getNewYearCountdownInfo } from './newyear.js?v=2026122803';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122803';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl, getPublicSettings } from './api.js?v=2026122805';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122805';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122805';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122805';
+import { initSnow } from './snow.js?v=2026122805';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122805';
+import { startNewYearScene, stopNewYearScene, pauseNewYearScene, resumeNewYearScene, toggleNewYearScene, hitTestNewYear, getNewYearCountdownInfo } from './newyear.js?v=2026122805';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122805';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -545,7 +545,7 @@ function showStageOptions(stage) {
     case CHAT_STAGES.COMPLETE:
       choicesContainer.innerHTML = `
         <div class="complete-btn-container">
-          <button class="complete-btn" onclick="goToResult()">太棒了！点击完成创建</button>
+          <button class="complete-btn" data-action="goToResult">太棒了！点击完成创建</button>
         </div>
       `;
       break;
@@ -566,8 +566,8 @@ function showImageUpload() {
         <input id="chat-image-upload" type="file" accept="image/*" multiple class="hidden">
       </label>
       <div id="chat-image-preview" class="chat-image-preview"></div>
-      <button class="chat-choice w-full chat-action-spaced" onclick="confirmImageUpload()" id="confirm-image-btn" disabled>确认上传并继续</button>
-      <button type="button" class="chat-skip-btn" onclick="skipImageUpload()">不用背景图，继续下一步</button>
+      <button class="chat-choice w-full chat-action-spaced" data-action="confirmImageUpload" id="confirm-image-btn" disabled>确认上传并继续</button>
+      <button type="button" class="chat-skip-btn" data-action="skipImageUpload">不用背景图，继续下一步</button>
     </div>
   `;
 
@@ -625,7 +625,7 @@ function renderImagePreview() {
     imageWrapper.className = 'image-wrapper';
     imageWrapper.innerHTML = `
       <img src="${image}" alt="图片${index + 1}">
-      <button class="image-delete-btn" onclick="deleteImage(${index})">
+      <button class="image-delete-btn" data-action="deleteImage" data-index="${index}">
         <i class="fa fa-times"></i>
       </button>
     `;
@@ -1194,7 +1194,8 @@ function showBubbleStyleOptions() {
         type="button"
         class="bubble-style-card ${explicitChoices.bubble && style.value === currentStyle.value ? 'selected' : ''}"
         data-bubble-style="${style.value}"
-        onclick="selectBubbleStyle('${style.value}')"
+        data-action="selectBubbleStyle"
+        data-value="${style.value}"
       >
         <span class="bubble-style-preview">
           <span class="bubble-sample bubble-sample-${style.value}" style="--bubble-color: ${vars.color}; --bubble-rgb: ${vars.rgb}; --bubble-accent-rgb: ${vars.accentRgb}; --bubble-ink: ${vars.ink};">${sampleText}</span>
@@ -1247,7 +1248,8 @@ function showFontOptions() {
           <div
             class="font-option ${explicitChoices.font && font.value === selectedFont ? 'selected' : ''}"
             data-font="${font.value}"
-            onclick="selectFont('${font.value}')"
+            data-action="selectFont"
+            data-value="${font.value}"
           >
             <span class="font-option-name ${font.className}">${font.name}</span>
             <span class="font-option-desc">${font.preview}</span>
@@ -1280,7 +1282,8 @@ function showAnimationOptions() {
           <div 
             class="chat-animation-option ${explicitChoices.animation && anim.value === selectedAnimation ? 'selected' : ''}" 
             data-animation="${anim.value}"
-            onclick="selectAnimation('${anim.value}')"
+            data-action="selectAnimation"
+            data-value="${anim.value}"
           >
             <i class="fa ${getAnimationIcon(anim.value)} mr-1"></i>${anim.name}
           </div>
@@ -1320,7 +1323,8 @@ function showDensityOptions() {
           <div 
             class="chat-density-option ${explicitChoices.density && density.value === selectedDensity ? 'selected' : ''}" 
             data-density="${density.value}"
-            onclick="selectDensity('${density.value}')"
+            data-action="selectDensity"
+            data-value="${density.value}"
           >
             ${density.name}
           </div>
@@ -1359,7 +1363,7 @@ function showSpeedSlider() {
         <span>当前: ${getSpeedLabel(4)}</span>
         <span>慢</span>
       </div>
-      <button class="chat-choice w-full chat-action-spaced" onclick="confirmSpeed()">确认速度</button>
+      <button class="chat-choice w-full chat-action-spaced" data-action="confirmSpeed">确认速度</button>
     </div>
   `;
 
@@ -1431,9 +1435,9 @@ function showTextsInput() {
         placeholder="每行一条祝福内容，名字会自动添加在前面"
       >${escapeHtml(initialTexts)}</textarea>
       <div class="chat-inline-actions">
-        <button class="chat-choice template-btn" onclick="openTemplate()">${templateBtnText}</button>
+        <button class="chat-choice template-btn" data-action="openTemplate">${templateBtnText}</button>
       </div>
-      <button class="chat-choice w-full chat-action-spaced" onclick="confirmTexts()">确认内容</button>
+      <button class="chat-choice w-full chat-action-spaced" data-action="confirmTexts">确认内容</button>
     </div>
   `;
 
@@ -2008,3 +2012,26 @@ async function generateShareLink() {
     showToast('生成失败：' + error.message, 'error');
   }
 }
+
+// 统一处理对话流程按钮点击，避免内联 onclick 被 CSP 拦截
+const delegatedClickActions = {
+  goToResult: () => window.goToResult(),
+  confirmImageUpload: () => window.confirmImageUpload(),
+  skipImageUpload: () => window.skipImageUpload(),
+  deleteImage: el => window.deleteImage(Number(el.dataset.index)),
+  selectBubbleStyle: el => window.selectBubbleStyle(el.dataset.value),
+  selectFont: el => window.selectFont(el.dataset.value),
+  selectAnimation: el => window.selectAnimation(el.dataset.value),
+  selectDensity: el => window.selectDensity(el.dataset.value),
+  confirmSpeed: () => window.confirmSpeed(),
+  openTemplate: () => window.openTemplate(),
+  confirmTexts: () => window.confirmTexts()
+};
+
+document.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const trigger = target ? target.closest('[data-action]') : null;
+  if (!trigger) return;
+  const handler = delegatedClickActions[trigger.dataset.action];
+  if (handler) handler(trigger);
+});

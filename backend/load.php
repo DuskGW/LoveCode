@@ -19,7 +19,7 @@ if ($allowedOrigin !== null) {
     header('Access-Control-Allow-Headers: Content-Type');
 }
 
-$storage_path = __DIR__ . '/storage/';
+$storage_path = lc_storage_path();
 $max_age = 3600;
 
 function validateId($id) {

@@ -1350,7 +1350,7 @@ function renderTools(data) {
   document.getElementById('view').innerHTML = `
     <div class="panel">
       <div class="panel-head">
-        <div><h2>存储状态</h2><p>backend/storage 与 backend/logs 目录统计</p></div>
+        <div><h2>存储状态</h2><p>数据目录与日志目录统计</p></div>
       </div>
       <div class="panel-body">
         <div class="storage-list">
@@ -1422,8 +1422,8 @@ function renderTools(data) {
         </div>
         <div class="note-box section-gap">
           JSON 备份包含完整的分享配置，可用于归档或后续恢复；CSV 适合在 Excel 里查看统计。<br>
-          前台分享数据保存在 <code>backend/storage/*.json</code>，后台配置保存在 <code>backend/storage/admin.json</code> 与 <code>site-settings.json</code>。<br>
-          如果忘记后台密码，可在服务器删除 <code>backend/storage/admin.json</code> 后刷新后台，会恢复初始账号 <code>admin</code> 和初始密码 <code>LoveCode@2027</code>，登录后请及时修改。
+          运行数据默认保存在站点根目录上一级的 <code>lovecode-data/</code>（可通过环境变量 <code>LOVECODE_DATA_DIR</code> 指定），已移出 Web 根目录。<br>
+          如果忘记后台密码，可在服务器执行 <code>php backend/cli.php reset-password</code> 生成新的随机密码，同时吊销全部旧登录。
         </div>
       </div>
     </div>

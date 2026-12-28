@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122803';
+import { BACKEND_CONFIG } from './config.js?v=2026122805';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -157,49 +157,36 @@ export async function saveConfigToBackend(state) {
   };
   const client = navigator.userAgent.substring(0, 200);
 
-  // 每次分享生成全新 6 位 ID（服务端禁止覆盖，旧链接不受影响）
-  const maxAttempts = 3;
-  let lastError = null;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const shareId = generateShareId();
-    try {
-      const response = await requestWithRetry(
-        `${BACKEND_CONFIG.API_BASE}/save.php`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          data: {
-            id: shareId,
-            config: configPayload,
-            client
-          }
+  // 分享 ID 由服务端生成并返回
+  try {
+    const response = await requestWithRetry(
+      `${BACKEND_CONFIG.API_BASE}/save.php`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        data: {
+          config: configPayload,
+          client
         }
-      );
+      }
+    );
 
-      if (response.data.success) {
-        showToast('保存成功', 'success');
-        return shareId;
-      }
-      throw new Error('保存失败: ' + (response.data.message || '未知错误'));
-    } catch (error) {
-      lastError = error;
-      // 短 ID 极小概率撞号：409 时换一个 ID 重试
-      if (error.response && error.response.status === 409 && attempt < maxAttempts - 1) {
-        continue;
-      }
-      break;
+    const shareId = response.data && response.data.data && response.data.data.id;
+    if (response.data.success && shareId) {
+      showToast('保存成功', 'success');
+      return shareId;
     }
+    throw new Error('保存失败: ' + ((response.data && response.data.message) || '未知错误'));
+  } catch (error) {
+    console.error('云端保存失败:', error);
+    const message = error && error.response && error.response.data && error.response.data.message
+      ? error.response.data.message
+      : (error ? error.message : '未知错误');
+    showToast('保存失败：' + message, 'error');
+    throw error;
   }
-
-  console.error('云端保存失败:', lastError);
-  const message = lastError && lastError.response && lastError.response.data && lastError.response.data.message
-    ? lastError.response.data.message
-    : (lastError ? lastError.message : '未知错误');
-  showToast('保存失败：' + message, 'error');
-  throw lastError;
 }
 
 export async function loadConfigFromBackend(shareId) {
@@ -287,7 +274,8 @@ export async function incrementViewCount(shareId) {
       {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'X-LoveCode-View': '1'
         },
         data: {
           id: shareId,

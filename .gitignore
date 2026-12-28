@@ -3,6 +3,9 @@ backend/storage/*
 !backend/storage/.gitkeep
 !backend/storage/.htaccess
 
+# 独立数据目录（默认在项目上一级，放在这里的是手动复制进来的情况）
+lovecode-data/
+
 # ===== 运行日志 =====
 backend/logs/*
 !backend/logs/.htaccess
