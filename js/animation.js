@@ -1,4 +1,4 @@
-import { ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122522';
+import { ANIMATIONS, DENSITY_OPTIONS, FONT_STYLES, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122801';
 import { escapeHtml } from './utils.js';
 
 let floatTimer = null;
@@ -63,17 +63,24 @@ export function startFloatAnimation(state) {
     : ['愿你被这个世界温柔以待'];
 
   const densityConfig = DENSITY_OPTIONS.find(d => d.value === state.density) || DENSITY_OPTIONS[1];
-  const isXmas = state.theme === 'christmas';
-  // 圣诞限定：飘字少一些，把视觉主角让给慢慢长成的文字圣诞树
-  const xmasDensity = {
+  const isFestive = state.theme === 'christmas' || state.theme === 'newyear';
+  const isNewYear = state.theme === 'newyear';
+  // 限定主题：飘字少一些，把视觉主角让给文字圣诞树 / 聚成 2027 的文字
+  const festiveDensity = {
     low: { batchSize: 1, interval: 1500 },
     medium: { batchSize: 2, interval: 900 },
     high: { batchSize: 4, interval: 520 }
   }[state.density] || { batchSize: 2, interval: 900 };
-  const batchSize = isXmas ? xmasDensity.batchSize : densityConfig.batchSize;
-  const batchInterval = isXmas ? xmasDensity.interval : densityConfig.interval;
+  const newYearDensity = {
+    low: { batchSize: 1, interval: 2000 },
+    medium: { batchSize: 1, interval: 1250 },
+    high: { batchSize: 2, interval: 850 }
+  }[state.density] || { batchSize: 1, interval: 1250 };
+  const activeDensity = isNewYear ? newYearDensity : festiveDensity;
+  const batchSize = isFestive ? activeDensity.batchSize : densityConfig.batchSize;
+  const batchInterval = isFestive ? activeDensity.interval : densityConfig.interval;
   const perFloatDelay = 100;
-  const initialCount = isXmas ? 6 : 10;
+  const initialCount = isNewYear ? 4 : isFestive ? 6 : 10;
 
   for (let i = 0; i < initialCount; i++) {
     const randomText = displayTexts[Math.floor(Math.random() * displayTexts.length)];

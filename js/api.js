@@ -1,4 +1,4 @@
-import { BACKEND_CONFIG } from './config.js?v=2026122522';
+import { BACKEND_CONFIG } from './config.js?v=2026122801';
 import { showToast } from './ui.js';
 
 export async function requestWithRetry(url, options, retryCount = 0) {
@@ -152,7 +152,7 @@ export async function saveConfigToBackend(state) {
     duration: state.duration,
     density: state.density || 'medium',
     floatTexts: state.floatTexts,
-    theme: state.theme === 'christmas' ? 'christmas' : '',
+    theme: state.theme === 'christmas' ? 'christmas' : state.theme === 'newyear' ? 'newyear' : '',
     music: sanitizeMusicForSave(state.music)
   };
   const client = navigator.userAgent.substring(0, 200);
@@ -249,7 +249,7 @@ export async function loadConfigFromBackend(shareId) {
       floatTexts: Array.isArray(raw.floatTexts)
         ? raw.floatTexts.filter(text => typeof text === 'string').slice(0, 100)
         : [],
-      theme: raw.theme === 'christmas' ? 'christmas' : '',
+      theme: raw.theme === 'christmas' ? 'christmas' : raw.theme === 'newyear' ? 'newyear' : '',
       music: parseSavedMusic(raw.music),
       shareId,
       isSharedPlay: true,

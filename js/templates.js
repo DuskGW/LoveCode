@@ -1,4 +1,91 @@
 export const TEMPLATES = {
+  newyear: {
+    name: '元旦祝福',
+    icon: 'fa-fire',
+    items: [
+      {
+        name: '跨年烟花',
+        content: `元旦快乐呀
+{name}，2027 新年快乐
+旧的一年辛苦啦
+新的一年继续发光
+烟花升起的时候
+我又想起你了
+愿新年胜旧年
+愿所求皆如愿
+所行皆坦途
+愿家人平安健康
+愿你钱包鼓鼓
+烦恼留在去年
+好运气从今天开始
+跨年的钟声敲响
+倒数三二一
+一起看烟花
+零点快乐
+新的一年吃好喝好
+愿每个愿望都实现
+愿你被爱包围
+愿你眼里有光
+愿日子滚烫
+人间值得
+新岁序开
+共赴新程
+岁岁常欢愉
+年年皆胜意
+前程似锦
+万事顺遂
+来年可期
+一路有花
+新年快乐
+元旦快乐
+记得许愿
+烟花下见
+跨年有你
+新年第一句祝福送给你
+2027 万事胜意
+愿新年每天都有好事发生`
+      },
+      {
+        name: '新年愿望',
+        content: `新年快乐鸭
+2027 请多指教
+元旦快乐
+新年新气象
+暴富暴美
+好运爆棚
+钱包鼓鼓
+烦恼清零
+吃好喝好
+睡到自然醒
+想去的地方都去吧
+想见的人马上见
+愿望统统实现
+新的一年顺顺利利
+年底存下小金库
+头发多多
+快乐多多
+每天都有小惊喜
+跨年快乐
+零点快乐
+烟花给你
+祝福也给你
+新年第一天
+从被爱开始
+愿你日子有盼头
+愿你身边有温暖
+愿你所念皆星河
+愿你所想皆成真
+新的一年继续可爱
+新的一年继续勇敢
+吃嘛嘛香
+干啥啥顺
+元旦快乐么么哒
+新年快乐撒花
+跨年一起倒数
+2027 越来越棒`
+      }
+    ]
+  },
   christmas: {
     name: '圣诞祝福',
     icon: 'fa-tree',
@@ -798,8 +885,13 @@ export function openTemplateModal(callback, options = {}) {
   const categoriesContainer = document.getElementById('template-categories');
   const listContainer = document.getElementById('template-list');
 
-  // 「圣诞祝福」分类只在圣诞限定入口中展示；普通入口保持原有分类（圣诞分类在 TEMPLATES 中排第一，圣诞模式默认选中它）
-  const categoryKeys = Object.keys(TEMPLATES).filter(key => options.christmas || key !== 'christmas');
+  // 「元旦祝福」「圣诞祝福」分类只在各自的限定入口中展示；普通入口保持原有分类
+  const activeTheme = options.theme || (options.christmas ? 'christmas' : '');
+  const categoryKeys = Object.keys(TEMPLATES).filter(key => {
+    if (key === 'newyear') return activeTheme === 'newyear' || options.newyear === true;
+    if (key === 'christmas') return activeTheme === 'christmas' || options.christmas === true;
+    return true;
+  });
 
   categoryKeys.forEach(key => {
     const catBtn = document.createElement('button');

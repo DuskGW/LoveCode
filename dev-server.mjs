@@ -128,7 +128,7 @@ function sanitizeConfig(input) {
     duration: Number.isFinite(Number(inConfig.duration)) ? Number(inConfig.duration) : 4,
     density: str(inConfig.density, 'medium'),
     floatTexts: [],
-    theme: inConfig.theme === 'christmas' ? 'christmas' : '',
+    theme: ['christmas', 'newyear'].includes(inConfig.theme) ? inConfig.theme : '',
     music: null
   };
 

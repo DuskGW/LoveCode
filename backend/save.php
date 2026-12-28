@@ -206,7 +206,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'duration' => (isset($in['duration']) && is_numeric($in['duration'])) ? (int)$in['duration'] : 4,
         'density' => (isset($in['density']) && is_string($in['density'])) ? $in['density'] : 'medium',
         'floatTexts' => [],
-        'theme' => (isset($in['theme']) && $in['theme'] === 'christmas') ? 'christmas' : '',
+        'theme' => (isset($in['theme']) && in_array($in['theme'], ['christmas', 'newyear'], true)) ? $in['theme'] : '',
         'music' => null
     ];
 

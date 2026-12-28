@@ -1,12 +1,13 @@
 import { stateManager } from './state.js';
 import { showToast, showLoading } from './ui.js';
-import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122522';
-import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122522';
-import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122522';
-import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122522';
-import { initSnow } from './snow.js?v=2026122522';
-import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122522';
-import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122522';
+import { saveConfigToBackend, loadConfigFromBackend, incrementViewCount, searchNeteaseMusic, resolveMusicUrl, getMusicCoverUrl } from './api.js?v=2026122801';
+import { createImageCarousel, stopImageCarousel, startFloatAnimation, stopFloatAnimation, createAutoPlayGuide, pauseFloatAnimation, resumeFloatAnimation, isFloatPaused } from './animation.js?v=2026122801';
+import { openTemplateModal, TEMPLATES } from './templates.js?v=2026122801';
+import { BUBBLE_STYLES, ANIMATIONS, FONT_STYLES, DENSITY_OPTIONS, BACKEND_CONFIG, getBubblePalette, getBubbleColorVars, getBubbleStyle } from './config.js?v=2026122801';
+import { initSnow } from './snow.js?v=2026122801';
+import { startTextTree, stopTextTree, pauseTextTree, resumeTextTree, toggleTextTree, hitTestTextTree } from './text-tree.js?v=2026122801';
+import { startNewYearScene, stopNewYearScene, pauseNewYearScene, resumeNewYearScene, toggleNewYearScene, hitTestNewYear, getNewYearCountdownInfo } from './newyear.js?v=2026122801';
+import { ImageCompressor, createProgressIndicator, safeJsonParse, generateId, debounce, escapeHtml } from './utils.js?v=2026122801';
 
 let isMusicPlaying = false;
 let musicReady = false;
@@ -121,16 +122,20 @@ function tryCleanupOldStorage() {
   }
 }
 
-function isChristmasTheme() {
-  return stateManager.get('theme') === 'christmas';
+function isNewYearTheme() {
+  return stateManager.get('theme') === 'newyear';
 }
 
-// 圣诞主题只在「圣诞限定」入口（及由它生成并分享出去的链接）中启用
+// 节日主题只在各自限定入口（及由它生成并分享出去的链接）中启用
 function applyTheme(theme) {
   const isXmas = theme === 'christmas';
+  const isNewYear = theme === 'newyear';
   document.body.classList.toggle('christmas-mode', isXmas);
+  document.body.classList.toggle('newyear-mode', isNewYear);
   const mark = document.getElementById('chat-xmas-mark');
   if (mark) mark.classList.toggle('hidden', !isXmas);
+  const newYearMark = document.getElementById('chat-newyear-mark');
+  if (newYearMark) newYearMark.classList.toggle('hidden', !isNewYear);
   if (isXmas) {
     if (!snowCleanup) snowCleanup = initSnow();
   } else {
@@ -140,6 +145,16 @@ function applyTheme(theme) {
     }
     stopTextTree();
   }
+  if (!isNewYear) {
+    stopNewYearScene();
+  }
+}
+
+function updateNewYearBadge() {
+  const badge = document.getElementById('play-newyear');
+  if (!badge) return;
+  const info = getNewYearCountdownInfo();
+  badge.textContent = `🎆 ${info.text}`;
 }
 
 function initEventListeners() {
@@ -164,14 +179,14 @@ function initEventListeners() {
     showBotMessage('好的！那请问你朋友的名字是什么呢？', CHAT_STAGES.NAME);
   });
 
-  document.getElementById('btn-xmas').addEventListener('click', () => {
-    stateManager.set('theme', 'christmas');
+  document.getElementById('btn-newyear').addEventListener('click', () => {
+    stateManager.set('theme', 'newyear');
     stateManager.set('isFriend', true);
     stateManager.set('selectedColor', 'random');
-    applyTheme('christmas');
+    applyTheme('newyear');
     openChatPanel();
     currentChatStage = CHAT_STAGES.NAME;
-    showBotMessage('🎄 Merry Christmas！这是圣诞限定入口，给重要的人送上一份特别的圣诞祝福吧~ 先告诉我，这份祝福要送给谁呢？', CHAT_STAGES.NAME);
+    showBotMessage('🎆 元旦快乐！这是元旦限定入口，把新年祝福送给重要的人吧~ 先告诉我，这份祝福要送给谁呢？', CHAT_STAGES.NAME);
   });
 
   document.getElementById('chat-back').addEventListener('click', handleChatBack);
@@ -190,7 +205,10 @@ function initEventListeners() {
   document.getElementById('play-music').addEventListener('click', toggleBackgroundMusic);
   const treeToggleBtn = document.getElementById('play-tree-toggle');
   if (treeToggleBtn) {
-    treeToggleBtn.addEventListener('click', () => toggleTextTree());
+    treeToggleBtn.addEventListener('click', () => {
+      if (isNewYearTheme()) toggleNewYearScene();
+      else toggleTextTree();
+    });
   }
   const playControlsToggle = document.getElementById('play-controls-toggle');
   if (playControlsToggle) {
@@ -206,9 +224,14 @@ function initEventListeners() {
       const insideControls = path.some(node => node && node.id === 'play-controls')
         || !!(e.target && e.target.closest && e.target.closest('.play-controls'));
       if (!insideControls) setPlayControlsExpanded(false);
-      if (!isChristmasTheme() || !stateManager.get('isPlaying')) return;
+      const theme = stateManager.get('theme');
+      if ((theme !== 'christmas' && theme !== 'newyear') || !stateManager.get('isPlaying')) return;
       if (insideControls || (e.target && e.target.closest && e.target.closest('button'))) return;
-      if (hitTestTextTree(e.clientX, e.clientY)) toggleTextTree();
+      if (theme === 'christmas') {
+        if (hitTestTextTree(e.clientX, e.clientY)) toggleTextTree();
+      } else if (hitTestNewYear(e.clientX, e.clientY)) {
+        toggleNewYearScene();
+      }
     });
   }
   document.getElementById('play-share').addEventListener('click', () => {
@@ -297,9 +320,12 @@ function openChatPanel() {
   document.getElementById('chat-input').value = '';
   updateStageIndicator(currentChatStage);
   updateChatBackButton(currentChatStage);
-  const welcomeText = isChristmasTheme()
-    ? '嗨~ 我是你的LoveCode小助手，圣诞快乐呀 🎄 让我来帮你创建一份特别的圣诞祝福吧！'
-    : '嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！';
+  const theme = stateManager.get('theme');
+  const welcomeText = theme === 'newyear'
+    ? '嗨~ 我是你的LoveCode小助手，元旦快乐呀 🎆 让我来帮你创建一份特别的元旦祝福吧！'
+    : theme === 'christmas'
+      ? '嗨~ 我是你的LoveCode小助手，圣诞快乐呀 🎄 让我来帮你创建一份特别的圣诞祝福吧！'
+      : '嗨~ 我是你的LoveCode小助手，让我来帮你创建一份特别的祝福吧！';
   document.getElementById('chat-messages').innerHTML = `
     <div class="chat-message bot">
       <img src="images/robot.gif" alt="LoveCode小助手" class="message-avatar bot">
@@ -1109,7 +1135,9 @@ function skipMusicSelection() {
 
 function showBubbleStyleOptions() {
   const choicesContainer = document.getElementById('chat-choices');
-  const isXmas = isChristmasTheme();
+  const theme = stateManager.get('theme');
+  const isXmas = theme === 'christmas';
+  const isNewYear = theme === 'newyear';
   const currentStyle = getBubbleStyle(stateManager.get('bubbleStyle'));
   const palette = getBubblePalette(stateManager.get('theme'));
   const sampleText = '想你啦';
@@ -1138,7 +1166,9 @@ function showBubbleStyleOptions() {
 
   const promptText = isXmas
     ? '🎄 选一种气泡样式，颜色会自动从全部颜色里随机'
-    : '✨ 选一种气泡样式，颜色会自动随机';
+    : isNewYear
+      ? '🎆 选一种气泡样式，颜色会自动从全部颜色里随机'
+      : '✨ 选一种气泡样式，颜色会自动随机';
 
   choicesContainer.innerHTML = `
     <div class="chat-options-block">
@@ -1321,13 +1351,19 @@ window.confirmSpeed = function() {
 
 function showTextsInput() {
   const choicesContainer = document.getElementById('chat-choices');
-  const isXmas = isChristmasTheme();
+  const theme = stateManager.get('theme');
+  const isXmas = theme === 'christmas';
+  const isNewYear = theme === 'newyear';
   const hintText = isXmas
     ? '已为你套用「温馨圣诞」模板，可直接修改，或点下方按钮切换其他圣诞模板 🎄'
-    : '输入飘字内容（每行一条，已放 10 条常用语，可点下方按钮换整套模板）';
+    : isNewYear
+      ? '已为你套用「跨年烟花」模板，可直接修改，或点下方按钮切换其他元旦模板 🎆'
+      : '输入飘字内容（每行一条，已放 10 条常用语，可点下方按钮换整套模板）';
   const defaultTexts = isXmas
     ? TEMPLATES.christmas.items[0].content
-    : `记得好好吃饭哦
+    : isNewYear
+      ? TEMPLATES.newyear.items[0].content
+      : `记得好好吃饭哦
 早点休息喔
 别熬夜啦
 要注意身体
@@ -1337,7 +1373,7 @@ function showTextsInput() {
 我想你了
 今天也要好好爱自己
 你值得被爱`;
-  const templateBtnText = isXmas ? '🎄 切换圣诞模板' : '📖 选择其他模板';
+  const templateBtnText = isXmas ? '🎄 切换圣诞模板' : isNewYear ? '🎆 切换元旦模板' : '📖 选择其他模板';
   const initialTexts = Array.isArray(chatRawTexts) && chatRawTexts.length
     ? chatRawTexts.join('\n')
     : defaultTexts;
@@ -1367,10 +1403,11 @@ function showTextsInput() {
 
 window.openTemplate = function() {
   const textarea = document.getElementById('chat-texts');
+  const theme = stateManager.get('theme');
   openTemplateModal((content) => {
     textarea.value = content;
     chatRawTexts = content.split('\n');
-  }, { christmas: isChristmasTheme() });
+  }, { theme: theme === 'christmas' || theme === 'newyear' ? theme : '' });
 };
 
 window.confirmTexts = function() {
@@ -1645,6 +1682,7 @@ function toggleBackgroundMusic() {
 function startPlay() {
   stateManager.set('isPlaying', true);
   applyTheme(stateManager.get('theme'));
+  if (isNewYearTheme()) updateNewYearBadge();
   resetBackgroundMusic();
   const playArea = document.getElementById('play-area');
   playArea.classList.remove('hidden');
@@ -1661,12 +1699,21 @@ function startPlay() {
   const startExperience = () => {
     playSelectedMusic();
     startFloatAnimation(stateManager.getAll());
-    if (stateManager.get('theme') === 'christmas') {
+    const theme = stateManager.get('theme');
+    if (theme === 'christmas') {
+      stopNewYearScene();
       startTextTree(stateManager.getAll(), {
         onComplete: () => showToast('祝福已长成圣诞树，点树或树按钮可散成星河', 'success')
       });
+    } else if (theme === 'newyear') {
+      stopTextTree();
+      updateNewYearBadge();
+      startNewYearScene(stateManager.getAll(), {
+        onComplete: () => showToast('祝福已聚成 2027，点数字或「散烟花」可散成烟花', 'success')
+      });
     } else {
       stopTextTree();
+      stopNewYearScene();
     }
   };
 
@@ -1688,6 +1735,7 @@ function stopPlay() {
   stopFloatAnimation();
   stopImageCarousel();
   stopTextTree();
+  stopNewYearScene();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 
@@ -1696,11 +1744,13 @@ function togglePlayPause() {
   if (isFloatPaused()) {
     resumeFloatAnimation();
     resumeTextTree();
+    resumeNewYearScene();
     updatePlayPauseUI(false);
     showToast('已继续播放', 'info');
   } else {
     pauseFloatAnimation();
     pauseTextTree();
+    pauseNewYearScene();
     updatePlayPauseUI(true);
     showToast('已暂停播放', 'info');
   }
@@ -1761,6 +1811,7 @@ function toggleFullscreen() {
 function restart() {
   stateManager.reset();
   stopTextTree();
+  stopNewYearScene();
   applyTheme('');
   clearLocalBackup();
   stopFloatAnimation();

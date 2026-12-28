@@ -39,7 +39,7 @@ export const COLORS = [
   { name: '随机颜色', value: 'random', color: 'linear-gradient(45deg, #FFB7C5, #FF6B9D, #FF7F7F, #FFB347, #98FB98, #7CCD7C, #87CEEB, #DDA0DD, #E6E6FA, #FFFACD)' }
 ];
 
-// 仅在「圣诞限定」入口内提供的配色
+// 仅在「圣诞限定」入口内提供的配色（旧分享链接继续兼容）
 export const CHRISTMAS_COLORS = [
   { name: '圣诞红', value: 'xmas-red', color: '#C9403A' },
   { name: '松针绿', value: 'xmas-green', color: '#2F7D5B' },
@@ -47,9 +47,21 @@ export const CHRISTMAS_COLORS = [
   { name: '雪夜蓝', value: 'xmas-blue', color: '#6E97CC' }
 ];
 
+// 仅在「元旦限定」入口内提供的配色
+export const NEWYEAR_COLORS = [
+  { name: '焰火红', value: 'ny-red', color: '#C9383F' },
+  { name: '跨年金', value: 'ny-gold', color: '#F2C96B' },
+  { name: '夜空蓝', value: 'ny-blue', color: '#3F5FA8' },
+  { name: '星河紫', value: 'ny-purple', color: '#8B67C9' },
+  { name: '暖灯白', value: 'ny-ivory', color: '#FFF1D6' }
+];
+
 export function getColorOptions(theme) {
   if (theme === 'christmas') {
     return [...CHRISTMAS_COLORS, ...COLORS];
+  }
+  if (theme === 'newyear') {
+    return [...NEWYEAR_COLORS, ...COLORS];
   }
   return [...COLORS];
 }
